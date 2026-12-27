@@ -1,6 +1,6 @@
 # AGENTS.md — Daily Music Player 정본 지침서
 
-> 최종 확인: 2026-12-27 (KST · Step 1-B 초기 구축 · PR #1) · 대상 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR) · **React 19 + Vite 6 + TypeScript 5.7** · git 클론 `/workspace/daily-music-player-repo`
+> 최종 확인: 2026-12-27 (KST · Step 2 업로드·조회·메모·YouTube형 댓글 · PR #2 · HQ PR #52 백엔드) · 대상 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR) · **React 19 + Vite 6 + TypeScript 5.7** · git 클론 `/workspace/daily-music-player-repo`
 > 이 문서는 이 저장소의 **사실의 정본(아키텍처 · 데이터 스키마 · localStorage 키 · 서비스 워커 · 명령)**이다.
 > 형제 프로젝트 《Daily Express》(`DailyEnglishExpress`) · 《세 줄 일기》(`ThreeLinesDiary`)와 같은 구조·규칙을 따른다.
 
@@ -16,7 +16,7 @@
 
 ---
 
-## 1. 프로젝트 개요 & 현재 상태 (Step 1-B · PR #1)
+## 1. 프로젝트 개요 & 현재 상태 (Step 2 · PR #2)
 
 | 항목 | 값 |
 |---|---|
@@ -27,12 +27,12 @@
 | 기술 스택 | **React 19 + Vite 6 + TypeScript 5.7** · 루트 `index.html` → `src/main.tsx` → `src/App.tsx`. `public/`(sw.js · manifest · 아이콘 · `samples/`)는 Vite 가 `dist/` 로 복사, 루트 `data/daily-music-player_i18n.json` 은 `vite.config.ts` `closeBundle` 플러그인이 `dist/data/` 로 복사 |
 | 명령 | `npm ci` · `npm run dev` · `npm run typecheck` · `npm run build` · `npm run preview` (typecheck = `tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json`) |
 | Service Worker | `public/sw.js` → `dist/sw.js`. 캐시 이름은 빌드 시 자동 주입 — `vite.config.ts` `sw-cache-version` 플러그인이 `CACHE_NAME` 을 **`dmp-YYYYMMDD-HHmmss-shortSha`** 로 치환한다(`public/sw.js` 기본값 `dmp-dev`, 수동 범프 불필요). `src/main.tsx` 가 `${BASE_URL}sw.js` 등록. **`Range` 요청(오디오 seek)은 SW 가 가로채지 않는다** |
-| Firebase (`joshua-24f46`) | `src/lib/firebase.ts` — 공용 공개 웹 클라이언트 설정(형제 저장소와 동일 값) · `firebase` npm 패키지 ^11.9(설치 11.10.0) 를 동적 import(첫 화면 번들 미포함). Auth: Google 팝업(+차단 시 리디렉트 폴백) · 이메일/비밀번호 가입(인증 메일 → 로그아웃) · 로그인(인증 완료 계정만) · 인증 메일 재전송 · 비밀번호 재설정 · 로그아웃. Firestore `tracks` 읽기(`fetchTracksFromFirestore` · 3.5초 타임아웃) — **규칙 배포 전이거나 실패하면 조용히 로컬 샘플 트랙 폴백** |
-| UI i18n | `data/daily-music-player_i18n.json` (정본 · `version` 1 · `langs [ko,en,ja]`) → `src/hooks/useI18n.ts`: ① 빌드 번들 사본으로 첫 렌더 → ② localStorage `dmp_i18n_v1`(더 새 버전이면 우선) → ③ `${BASE_URL}data/daily-music-player_i18n.json` 백그라운드 재조회(버전 다르면 교체) |
+| Firebase (`joshua-24f46`) | `src/lib/firebase.ts` (SDK 컨텍스트 `getFirebase()` — Auth · Firestore · Functions `asia-northeast3` · Storage 동적 import) · 공용 공개 웹 클라이언트 설정(형제 저장소와 동일 값) · `firebase` npm 패키지 ^11.9(설치 11.10.0). Auth: Google 팝업(+차단 시 리디렉트 폴백) · 이메일/비밀번호 가입(인증 메일 → 로그아웃) · 로그인(인증 완료 계정만) · 인증 메일 재전송 · 비밀번호 재설정 · 로그아웃. Firestore `tracks` 읽기(`fetchTracksFromFirestore(uid)` · 3.5초 타임아웃 · HQ PR #52 복합 인덱스 2종 그대로) — 공개 `visibility == 'public'` + `orderBy('createdAt','desc')`, 로그인 시 내 곡 `authorUid == uid` + `orderBy('createdAt','desc')` 병합. **규칙 오류·오프라인·타임아웃일 때만 조용히 로컬 샘플 트랙 폴백**(콘솔 에러 0). 쓰기(업로드 세션 · 공개 범위 · 삭제 · 메모 · 댓글)는 `src/lib/trackStore.ts` · `src/hooks/useTrackComments.ts` |
+| UI i18n | `data/daily-music-player_i18n.json` (정본 · `version` 2 · 241키 × `langs [ko,en,ja]`) → `src/hooks/useI18n.ts`: ① 빌드 번들 사본으로 첫 렌더 → ② localStorage `dmp_i18n_v1`(더 새 버전이면 우선) → ③ `${BASE_URL}data/daily-music-player_i18n.json` 백그라운드 재조회(버전 다르면 교체) |
 | 배포 | `.github/workflows/deploy-pages.yml` — `main` 푸시/`workflow_dispatch` → `build` job(`npm ci` → `typecheck` → `vite build` → `upload-pages-artifact@v3 path: dist`) → `deploy` job(`needs: build` → `deploy-pages@v4`). `ci-vite.yml` 은 `dev` 푸시·`main` PR 에서 타입체크·빌드·dist 검증만 한다 |
-| 앱 버전 | `src/lib/appInfo.ts` `APP_VERSION = '1.0.0'` (package.json version 과 함께 올림) |
+| 앱 버전 | `src/lib/appInfo.ts` `APP_VERSION = '1.1.0'` (package.json version 과 함께 올림) |
 
-### 1.1 현재 화면 · 기능 (Step 1-B)
+### 1.1 현재 화면 · 기능 (Step 1-B + Step 2)
 
 - **상단 바(`Header.tsx`)**: 브랜드(`Daily Music` + 태그라인) · `🌙/☀️` 테마 토글(`#theme-btn` · `data-testid="theme-btn"`) · 로그인 칩(`data-testid="login-btn"` — 로그인 전 `로그인`, 로그인 후 아바타) · `⋯` 더보기(`data-testid="more-btn"`). `.topbar` 는 글자 크기 스케일 제외(HUD 고정).
 - **플레이어 카드(`PlayerCard.tsx`)**:
@@ -54,6 +54,22 @@
   - 글씨체 7종(`useFontSelect.ts` · 저장 키 `daily-music-player:font-v1` · 기본 `gaegu` 개구쟁이) — **손글씨 6종이면 `html[data-handwriting="1"]` 로 앱 전체 기본 Bold(700) + 합성 굵게**, `system`(기본 정자체)이면 속성 제거. CSS 변수 `--app-font`/`--font-scale`.
   - 테마 `light/dark` — 저장 키 `daily-music-player:theme`, 첫 페인트 스크립트(`index.html`)와 같은 규칙, `meta[name=theme-color]` 동기화.
 
+### 1.2 Step 2 화면 · 기능 (HQ PR #52 백엔드 완전 연동)
+
+- **업로드 시트(`UploadSheet.tsx` · `+ 올리기` = `upload-open-btn`)**: 플레이리스트 상단 `＋ 올리기` →
+  - 비로그인 클릭 시 AuthModal 을 열고 토스트 `uploadLoginNeededToast` 안내(시트는 열지 않음).
+  - 로그인 사용자 전용 — 제목(필수 1~120자) · 아티스트/출처(선택 ≤80자) · 메모(선택 ≤2,000자) · 공개 범위(`upload-vis-private` 🔒 나만보기 = **기본** / `upload-vis-public` 🌐 모두보기) ·
+    음악/영상(MP3·M4A·MP4·WebM ≤20MB · 필수 · `upload-media-input`) · 자켓(WebP·JPG·PNG ≤2MB · 선택 · `upload-jacket-input`) · `.lrc`(≤64KB · 선택 · `upload-lrc-input`).
+  - 파일명은 서버 검증(`^[A-Za-z0-9._-]{1,120}$`)을 통과하도록 `media.mp3|m4a|mp4|webm` · `jacket.webp|jpg|png` · `lyrics.lrc` 로 올린다(원본 파일명은 표시용).
+  - 진행 상태(`upload-progress-media|jacket|lrc|doc` · `data-state=idle|working|done|skipped|failed`) → `createTrackUploadUrl`(Callable) → 세션 `uploadUrl` 로 1회 `PUT` → `tracks/{trackId}` `setDoc` → `onUploaded`.
+  - 업로드 성공: 목록 맨 위 즉시 반영 · 자동 선택(자동 재생 없음 · `player.selectTrack(0, false)`) · 토스트 `uploadedToast`. 문서 생성 실패 시 `deleteTrackMedia` 로 고아 파일 정리 시도.
+- **조회(플레이리스트 시트)**: 검색(제목 · 아티스트 · 앨범 · **메모** · lrcText) + 필터 칩 `전체 / 공개 / 내 곡 / 오디오 / 비디오`(`filter-*` · `aria-pressed` · 샘플은 공개·오디오로 취급) · `track-vis-{i}` 🌐/🔒 칩 · `track-video-chip-{i}` 🎬.
+- **내 곡 관리(내 Firestore 트랙 행 아래 `track-own-actions-{i}`)**: `track-vis-toggle-{i}` 🌐 공개 ↔ 🔒 비공개(`updateTrackVisibility` → `updateDoc` · 문서 갱신 실패 시 Storage 메타데이터 롤백 시도) · `track-delete-{i}` → `ConfirmDialog`(`confirm-dialog` · `confirm-cancel`/`confirm-ok`) → `deleteTrack`(`deleteDoc` 먼저 → `deleteTrackMedia` · `onTrackDeleted` 트리거 안전망).
+- **비공개 트랙 재생**: Storage 규칙상 비공개 파일은 작성자 본인만 읽으므로 Firestore 문서의 토큰 없는 `?alt=media` URL 을 직접 쓰지 않고, Storage SDK `getBlob(ref(path))`(인증) → object URL 로 재생·자켓 표시(App `resolvePrivateMedia` · `storagePaths`). 공개 트랙은 토큰 없는 `?alt=media` URL 그대로.
+- **메모(`memo`)**: Firestore 트랙은 원곡 작성자만 `track-memo-input` → `updateDoc({ memo })`(≤2,000자 · `trackMemoTooLong`) · 다른 사람은 `track-memo-readonly` 읽기 전용. **로컬 샘플 트랙은 기존 `dmp_memos_v1` 미리보기 메모 그대로**(`memo-input` · `memo-save-btn` · `memo-list` · `memo-delete`).
+- **YouTube형 댓글(`TrackComments.tsx` + `useTrackComments.ts`)**: 공개 Firestore 트랙에서만 — `query(orderBy('createdAt','desc'), limit(20))` 실시간 최신 창 + `startAfter` 커서 `comments-more`(더 보기) · 로그인 작성(`comment-input`/`comment-submit` 1~1,000자) · 본인 댓글 수정(`comment-edit-btn`/`comment-edit-input`/`comment-edit-save`) · 삭제 2번 눌러 확인(`comment-delete-btn` → `정말 삭제?`) · 원곡 작성자는 타인 댓글 삭제 가능 · 비로그인 `comments-login-btn` → AuthModal. 문서는 **정확히 5필드**(`authorUid` · `author` 1~30자 · `body` · `createdAt` · `updatedAt` = `serverTimestamp()`), 수정은 `author`·`body`·`updatedAt` 만. 비공개 트랙·샘플 트랙은 `comments-unavailable`(`data-reason=private|sample`) 안내.
+- **영상 트랙**: `mediaType === 'video'` 이면 영상 스테이지가 기본(🎬 ↔ 🖼️ 전환 · 자켓 모드에서도 같은 주소를 `<audio>` 로 재생). 자켓 없는 트랙은 `jacket-empty` 플레이스홀더.
+
 ---
 
 ## 2. 트랙 데이터 스키마
@@ -63,20 +79,47 @@
 | 필드 | 타입 | 설명 |
 |---|---|---|
 | `id` | string | 로컬 샘플 `sample-john5-24-v4` · Firestore `fs-{docId}` |
+| `docId?` | string | Firestore `tracks/{docId}` 문서 ID (firestore 트랙만) |
 | `title` / `artist` / `album?` | string | 표시 메타 |
-| `audioSrc` | string | MP3 URL (필수) |
-| `jacketSrc` | string | 1024×1024 정사각 자켓 URL |
-| `videoSrc?` | string | MP4 URL — 있으면 자켓↔영상 전환 칩 표시 |
-| `lrcText?` / `lrcUrl?` | string | LRC 원문(우선) 또는 파일 URL |
+| `audioSrc` | string | 재생 URL — 공개 firestore 는 토큰 없는 `?alt=media`, **비공개는 인증 object URL(준비 전 빈 문자열)** |
+| `jacketSrc` | string | 정사각 자켓 URL (비공개는 인증 object URL · 없으면 빈 문자열 → 플레이스홀더) |
+| `videoSrc?` | string | MP4/WebM URL — 있으면 자켓↔영상 전환 칩 · `mediaType === 'video'` 면 영상 스테이지 기본 |
+| `lrcText?` / `lrcUrl?` | string | LRC 원문(우선) 또는 파일 URL (업로드 문서에는 `lrc` 문자열도 저장) |
 | `durationSec?` | number | 길이(초) |
 | `source` | `'sample' \| 'firestore'` | 출처 |
 | `createdAt?` | number | ms 타임스탬프(Firestore 정렬용) |
+| `authorUid?` | string | `tracks/{docId}.authorUid` — 원곡 작성자 uid |
+| `visibility?` | `'public' \| 'private'` | `tracks/{docId}.visibility` (샘플은 공개 취급) |
+| `mediaType?` | `'audio' \| 'video'` | `tracks/{docId}.mediaType` (샘플은 audio) |
+| `memo?` | string | `tracks/{docId}.memo` — 원곡 작성자 메모 (≤2,000자) |
+| `storagePaths?` | `{ media?, jacket?, lrc? }` | 업로드한 Storage 객체 경로 (`music/{uid}/{trackId}/…`) — 비공개 재생용 |
 
-### 2.2 Firestore `tracks/{docId}` 문서 필드 (Step 2 업로드가 따를 약속)
+`TrackComment` (`src/types/dmp.ts`): `{ id, authorUid, author, body, createdAt: number \| null, updatedAt: number \| null }`.
 
-`title` · `artist` · `album?` · **`audioUrl`(필수 · Storage 다운로드 URL)** · `jacketUrl?` · `videoUrl?` · `lrc?`(문자열) 또는 `lrcUrl?` · `durationSec?` · `isPublished?`(false 면 제외 · 기본 true) · `createdAt?`(Timestamp). `docToTrack()` 이 위 모양으로 매핑한다. 컬렉션 상수 `TRACKS_COLLECTION = 'tracks'`.
+### 2.2 Firestore `tracks/{trackId}` 문서 필드 (HQ PR #52 규칙 정본 — `firebase/firestore.rules`)
 
-### 2.3 저장소 키
+**필수**: `authorUid`(= `request.auth.uid`) · `title`(1~120자) · `visibility`(`'public' | 'private'`) · `mediaType`(`'audio' | 'video'`) · `createdAt`(`serverTimestamp()`).
+**선택**: `memo`(≤2,000자) · `durationSec`(0~86400) · `artist` · `album` · `audioUrl` · `videoUrl` · `jacketUrl` · `lrc`(문자열) · `lrcUrl` · `storagePaths`.
+**읽기**: `visibility != 'private'` 또는 `authorUid == auth.uid` · **쓰기**: 로그인한 작성자 본인만(작성자 변조 금지).
+복합 인덱스 2종(`READY`): `visibility ASC, createdAt DESC` · `authorUid ASC, createdAt DESC`.
+
+### 2.3 `tracks/{trackId}/comments/{commentId}` 문서 필드 (YouTube형 · 정확히 5필드)
+
+`authorUid` · `author`(1~30자) · `body`(1~1,000자) · `createdAt` · `updatedAt`(Timestamp · `serverTimestamp()`).
+공개 트랙(`visibility != 'private'`)에서만 읽기·작성 · 수정은 댓글 작성자 본인(`author`·`body`·`updatedAt` 만) · 삭제는 댓글 작성자 또는 원곡 작성자.
+
+### 2.4 Cloud Functions (`asia-northeast3` · `httpsCallable`)
+
+| 이름 | 입력 | 동작 |
+|---|---|---|
+| `createTrackUploadUrl` | `{ trackId, fileName, contentType, sizeBytes, visibility }` | GCS resumable 세션 `uploadUrl` · `{ path, method:'PUT', headers }` 반환 → 클라이언트가 1회 `PUT` |
+| `updateTrackVisibility` | `{ trackId, visibility }` | `music/{uid}/{trackId}/` 전체 `customMetadata.visibility` 동기화 |
+| `deleteTrackMedia` | `{ trackId }` | 작성자 본인 확인 후 `music/{uid}/{trackId}/` 삭제 |
+| (트리거) `onTrackDeleted` | `tracks/{trackId}` 삭제 | 고아 파일 자동 정리 |
+
+허용 contentType: `audio/mpeg|audio/mp3`(mp3) · `audio/mp4|audio/x-m4a`(m4a) · `video/mp4`(mp4) · `video/webm`(webm) · `image/webp|jpeg|png` · `text/plain`(.lrc). 크기 한도: 미디어 20MB · 자켓 2MB · `.lrc` 64KB. `trackId` `^[A-Za-z0-9_-]{4,80}$` · `fileName` `^[A-Za-z0-9._-]{1,120}$`.
+
+### 2.5 저장소 키
 
 | 키 | 내용 |
 |---|---|
@@ -85,9 +128,7 @@
 | `daily-music-player:font-v1` | 글씨체 id (`gaegu` 기본) |
 | `dmp:font-size-step` | `0..3` (기본 1 = +2px) |
 | `dmp_i18n_v1` | i18n 캐시(정적 JSON 최신 사본) |
-| `dmp_memos_v1` | 로컬 미리보기 메모 `{ [trackId]: Memo[] }` |
-
----
+| `dmp_memos_v1` | 로컬 샘플 트랙 미리보기 메모 `{ [trackId]: Memo[] }` (샘플 전용 · Firestore 트랙 메모는 `tracks/{id}.memo`) |
 
 ## 3. 로컬 샘플 트랙 (`public/samples/`)
 
@@ -113,7 +154,8 @@ src/
   main.tsx                 createRoot + CSS 로드 + SW 등록
   App.tsx                  상태 조합 · 시트/모달 · 토스트 · Firestore 조회 트리거(500ms 뒤 1회)
   types/dmp.ts             공용 타입
-  lib/firebase.ts          Firebase(동적 import) — Auth 흐름 + Firestore tracks 읽기 + 오류코드 i18n 매핑
+  lib/firebase.ts          Firebase(동적 import · getFirebase) — Auth 흐름 + Firestore tracks 읽기(visibility/authorUid 복합 인덱스) + 오류코드 i18n 매핑
+  lib/trackStore.ts        Step 2 쓰기 — 업로드(createTrackUploadUrl → PUT → setDoc) · 공개 범위 · 삭제 · 메모 · 비공개 getBlob 재생 · 검증 상수
   lib/lrc.ts               .lrc 파싱 · 활성 줄 이진탐색 · formatTime · parseLengthTag
   lib/samples.ts           SAMPLE_TRACKS
   lib/appInfo.ts           APP_VERSION
@@ -124,9 +166,11 @@ src/
   hooks/useMusicPlayer.ts  재생 상태 머신(미디어 한 요소 · 반복/속도/영상 모드)
   hooks/useLyrics.ts       LRC 로드(메모리 캐시)
   hooks/useAuth.ts         Auth 상태 구독 + 동작 묶음
-  hooks/useMemos.ts        로컬 미리보기 메모
+  hooks/useMemos.ts        로컬 미리보기 메모 (샘플 트랙 전용)
+  hooks/useTrackComments.ts YouTube형 댓글(실시간 20건 창 · startAfter 더 보기 · 정확히 5필드 쓰기)
   components/Icons.tsx · Header.tsx · PlayerCard.tsx · LyricsPanel.tsx · BottomSheet.tsx ·
-             PlaylistTab.tsx · MemoTab.tsx · MoreSheet.tsx · FontSelectModal.tsx · AuthModal.tsx · Toast.tsx
+             PlaylistTab.tsx · MemoTab.tsx · MoreSheet.tsx · FontSelectModal.tsx · AuthModal.tsx · Toast.tsx ·
+             UploadSheet.tsx · TrackComments.tsx · ConfirmDialog.tsx
   styles/dmp.css · font-size.css · font-select.css
 ```
 
@@ -140,10 +184,14 @@ src/
 - `npm run typecheck` 0 errors · `npm run build` PASS · `dist/sw.js` 의 `CACHE_NAME` 이 `dmp-\d{8}-\d{6}-…` 자동 스탬프.
 - 390×844 Playwright: 자켓 로드 · `.lrc` 28줄 렌더 · 활성 줄/자동 스크롤/줄 탭 점프 · 재생/일시정지 · 시크 · 반복 3단계 · 속도 3단계 · 플레이리스트 검색 · 메모 저장/새로고침 유지/삭제 · 로그인 모달 · 더보기(테마·글자 크기·글씨체·언어) · 라이트/다크 · 가로 넘침 0px · 세로 페이지 스크롤 0(`scrollHeight == 844`) · 콘솔/페이지 에러 0.
 - 대표 스크린샷: `downloads/dmp-pr1-light-390.png`, `downloads/dmp-pr1-dark-390.png`.
+- **Step 2(PR #2) 로컬 Playwright 390×844(`/workspace/_dmp_pr2_verify.py`)**: 게스트(실제 네트워크) + 로그인 스텁(Firebase 모듈 스텁: 메모리 Firestore/Storage/Functions) 135 checks PASS · 업로드 시트 검증/진행(done·skipped)/PUT 3건/문서 필드(필수·선택·storagePaths·durationSec)/자동 선택 · 필터 5종 · 검색(메모 포함) · 메모 저장(≤2,000 검증) · 댓글 20건 페이지→더 보기 25건 · 작성(5필드·serverTimestamp)/수정/삭제 · 원곡 작성자 타인 댓글 삭제 · 공개↔비공개(문서·칩·댓글 섹션) · 삭제 확인 다이얼로그 · 비공개 트랙 `getBlob` 재생(blob URL) · 다크 · 3언어(ko/en/ja) · 가로 넘침 0px · 세로 페이지 스크롤 0 · 콘솔/페이지/HTTP(≥400) 에러 0.
+- 대표 스크린샷: `downloads/dmp-pr2-upload-390.png`, `downloads/dmp-pr2-comments-390.png`.
 
-## 6. 다음(Step 2) 예정
+## 6. 다음 예정 (Step 3 후보)
 
-- 로그인 후 **업로드**(MP3/MP4/자켓/LRC → Firebase Storage + Firestore `tracks/{id}`) UI · 메모/댓글 Firestore 저장(`tracks/{trackId}/memos` · `comments`).
-- Firestore 보안 규칙 배포 후 `tracks` 공개 읽기 활성화 — 앱은 수정 없이 원격 트랙으로 자동 전환된다(`fetchTracksFromFirestore` 성공 시).
+- 댓글 알림/답글 · 댓글 신고 · 트랙 좋아요(컬렉션·규칙 추가 필요).
+- 업로드 영상 썸네일 자동 추출 · 대용량(>20MB) 업로드를 위한 분할 업로드.
+- Firestore `tracks` 실시간 구독(onSnapshot)으로 다른 기기의 새 곡 즉시 반영.
+- 문서 삭제 시 댓글 서브컬렉션 정리(트리거 확장 — 현재는 부모 문서만 삭제되어 댓글 문서가 남는다).
 - GitHub Pages 활성화(Settings → Pages → Source: GitHub Actions)는 2026-12-27 저장소 소유자가 완료했다. 저장소의 **Default branch 는 `dev`** (빈 저장소에 dev 를 먼저 푸시해 GitHub 이 첫 브랜치를 기본으로 지정 · 삭제 불가) — 배포는 `main` 푸시 트리거라 동작에는 영향 없음.
 - **Pickle GitHub App 에는 `workflows` 권한이 없다** — `.github/workflows/*` 를 바꾸는 커밋은 셸 `git push`·`gh api` 가 거부된다. 워크플로우 파일은 로그인된 브라우저(GitHub 웹 업로드 `/upload/main/.github/workflows`)로 올리고 `git pull` 로 맞춘다(2026-12-27 `d1924fb` 가 그 예).

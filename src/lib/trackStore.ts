@@ -1,0 +1,626 @@
+/**
+ * trackStore — 《Daily Music Player》 Step 2 (HQ PR #52 백엔드 계약)
+ *
+ *  · 업로드   : Callable `createTrackUploadUrl`({ trackId, fileName, contentType, sizeBytes, visibility })
+ *               → 반환된 resumable 세션 `uploadUrl` 로 클라이언트가 1회 `PUT` (미디어 · 자켓 · .lrc 각각)
+ *               → Firestore `tracks/{trackId}` `setDoc` (authorUid · title · visibility · mediaType · createdAt 필수)
+ *  · 공개 범위 : Callable `updateTrackVisibility` (Storage customMetadata.visibility 동기화) + `updateDoc`
+ *  · 삭제     : `deleteDoc` + Callable `deleteTrackMedia` (`music/{uid}/{trackId}/` 정리 · `onTrackDeleted` 트리거가 안전망)
+ *  · 메모     : 원곡 작성자만 `tracks/{trackId}.memo` 를 `updateDoc` (≤2,000자)
+ *  · 비공개 미디어: Storage 규칙상 비공개 파일은 작성자 본인만 읽는다 → Storage SDK `getBlob` + object URL 로 재생·표시
+ *
+ *  업로드 세션 · Storage 경로 · 크기 · contentType 검증은 모두 Cloud Functions(서버)가 다시 한다.
+ *  여기의 검증은 UX 용(같은 규칙의 사본)이며, 실패는 `TrackError(i18nKey)` 로 돌려준다.
+ */
+
+import {
+  TRACKS_COLLECTION,
+  firebaseStorageUrl,
+  getFirebase,
+} from './firebase';
+import type {
+  AuthUser,
+  MediaType,
+  Track,
+  TrackStoragePaths,
+  TrackVisibility,
+} from '../types/dmp';
+
+/* ------------------------------------------------------------------ *
+ * 상수 — HQ PR #52 Functions · Firestore 규칙과 같은 값
+ * ------------------------------------------------------------------ */
+
+export const TRACK_TITLE_MAX = 120;
+export const TRACK_ARTIST_MAX = 80;
+export const TRACK_MEMO_MAX = 2000;
+export const MEDIA_MAX_BYTES = 20 * 1024 * 1024;
+export const JACKET_MAX_BYTES = 2 * 1024 * 1024;
+export const LRC_MAX_BYTES = 64 * 1024;
+
+const CALL_TIMEOUT_MS = 30000;
+const UPLOAD_TIMEOUT_MS = 120000;
+
+type FileLike = { name: string; size: number; type?: string };
+
+interface MediaKind {
+  ext: string;
+  contentType: string;
+  mediaType: MediaType;
+  /** 서버 fileName 검증(`^[A-Za-z0-9._-]{1,120}$`)을 통과하는 ASCII 파일명 */
+  uploadName: string;
+}
+
+const MEDIA_KINDS: Record<string, MediaKind> = {
+  mp3: { ext: 'mp3', contentType: 'audio/mpeg', mediaType: 'audio', uploadName: 'media.mp3' },
+  m4a: { ext: 'm4a', contentType: 'audio/mp4', mediaType: 'audio', uploadName: 'media.m4a' },
+  mp4: { ext: 'mp4', contentType: 'video/mp4', mediaType: 'video', uploadName: 'media.mp4' },
+  webm: { ext: 'webm', contentType: 'video/webm', mediaType: 'video', uploadName: 'media.webm' },
+};
+
+interface ImageKind {
+  contentType: string;
+  uploadName: string;
+}
+
+const IMAGE_KINDS: Record<string, ImageKind> = {
+  webp: { contentType: 'image/webp', uploadName: 'jacket.webp' },
+  jpg: { contentType: 'image/jpeg', uploadName: 'jacket.jpg' },
+  jpeg: { contentType: 'image/jpeg', uploadName: 'jacket.jpg' },
+  png: { contentType: 'image/png', uploadName: 'jacket.png' },
+};
+
+function extOf(name: string): string {
+  const lower = String(name || '').toLowerCase();
+  const dot = lower.lastIndexOf('.');
+  return dot >= 0 ? lower.slice(dot + 1) : '';
+}
+
+export function mediaKindOf(file: FileLike | null | undefined): MediaKind | null {
+  if (!file) return null;
+  return MEDIA_KINDS[extOf(file.name)] ?? null;
+}
+
+function imageKindOf(file: FileLike | null | undefined): ImageKind | null {
+  if (!file) return null;
+  return IMAGE_KINDS[extOf(file.name)] ?? null;
+}
+
+function isLrcFile(file: FileLike | null | undefined): boolean {
+  return !!file && extOf(file.name) === 'lrc';
+}
+
+/* ------------------------------------------------------------------ *
+ * 오류
+ * ------------------------------------------------------------------ */
+
+export class TrackError extends Error {
+  /** UI 가 t(i18nKey) 로 보여 줄 키 */
+  i18nKey: string;
+  code: string;
+  constructor(i18nKey: string, code = 'track-error') {
+    super(i18nKey);
+    this.name = 'TrackError';
+    this.i18nKey = i18nKey;
+    this.code = code;
+  }
+}
+
+function errCode(err: unknown): string {
+  const e = err as { code?: string; message?: string; name?: string } | null;
+  if (!e) return '';
+  if (e.name === 'TimeoutError' || e.code === 'timeout') return 'timeout';
+  return String(e.code || e.message || '').toLowerCase();
+}
+
+/** 업로드 · Functions 오류 → i18n 키 */
+export function uploadErrorKey(err: unknown, fallback = 'uploadErrGeneric'): string {
+  if (err instanceof TrackError) return err.i18nKey;
+  const code = errCode(err);
+  if (code.includes('permission-denied') || code.includes('unauthenticated') || code.includes('auth-required')) {
+    return 'uploadErrLoginRequired';
+  }
+  if (code.includes('invalid-argument') || code.includes('failed-precondition') || code.includes('out-of-range')) {
+    return fallback;
+  }
+  if (code.includes('timeout') || code.includes('deadline-exceeded') || code.includes('unavailable') || code.includes('offline') || code.includes('network')) {
+    return 'uploadErrNetwork';
+  }
+  return fallback;
+}
+
+/** 공개 범위 변경 오류 키 */
+export function visibilityErrorKey(err: unknown): string {
+  if (err instanceof TrackError) return err.i18nKey;
+  const code = errCode(err);
+  if (code.includes('permission-denied') || code.includes('unauthenticated')) return 'uploadErrLoginRequired';
+  if (code.includes('timeout') || code.includes('unavailable') || code.includes('offline') || code.includes('network')) return 'uploadErrNetwork';
+  return 'visChangeError';
+}
+
+/** 삭제 오류 키 */
+export function deleteErrorKey(err: unknown): string {
+  if (err instanceof TrackError) return err.i18nKey;
+  const code = errCode(err);
+  if (code.includes('permission-denied') || code.includes('unauthenticated')) return 'uploadErrLoginRequired';
+  if (code.includes('timeout') || code.includes('unavailable') || code.includes('offline') || code.includes('network')) return 'uploadErrNetwork';
+  return 'trackDeleteError';
+}
+
+/* ------------------------------------------------------------------ *
+ * 공통 유틸
+ * ------------------------------------------------------------------ */
+
+function withTimeout<T>(promise: Promise<T> | T, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let done = false;
+    const timer = window.setTimeout(() => {
+      if (done) return;
+      done = true;
+      const e = new Error('track timeout') as Error & { code?: string };
+      e.name = 'TimeoutError';
+      e.code = 'timeout';
+      reject(e);
+    }, ms);
+    Promise.resolve(promise).then(
+      (v) => {
+        if (done) return;
+        done = true;
+        window.clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        if (done) return;
+        done = true;
+        window.clearTimeout(timer);
+        reject(e);
+      }
+    );
+  });
+}
+
+/** Cloud Functions Callable 호출 (asia-northeast3) */
+async function callFn<T>(name: string, data: Record<string, unknown>, timeoutMs = CALL_TIMEOUT_MS): Promise<T> {
+  const fb = await getFirebase();
+  const callable = fb.fnMod.httpsCallable(fb.functions, name);
+  const res = await withTimeout(Promise.resolve(callable(data)), timeoutMs);
+  return (((res as { data?: T } | null)?.data ?? {}) as T);
+}
+
+/** 서버 trackId 검증(`^[A-Za-z0-9_-]{4,80}$`)에 맞는 새 문서 ID */
+export function makeTrackId(): string {
+  let rand = '';
+  try {
+    const arr = new Uint8Array(5);
+    window.crypto.getRandomValues(arr);
+    rand = Array.from(arr, (b) => b.toString(36).padStart(2, '0').slice(-2)).join('');
+  } catch {
+    rand = Math.random().toString(36).slice(2, 10);
+  }
+  return `t${Date.now().toString(36)}${rand}`.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60);
+}
+
+/** UI 표시용 바이트 문자열 */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/* ------------------------------------------------------------------ *
+ * 업로드 폼 검증 (UX 사본)
+ * ------------------------------------------------------------------ */
+
+export interface UploadFormValues {
+  title: string;
+  artist: string;
+  memo: string;
+  visibility: TrackVisibility;
+  mediaFile: File | null;
+  jacketFile: File | null;
+  lrcFile: File | null;
+}
+
+export function validateMediaFile(file: FileLike | null | undefined): string | null {
+  if (!file) return 'uploadErrMediaRequired';
+  if (!mediaKindOf(file)) return 'uploadErrMediaType';
+  if (file.size < 1 || file.size > MEDIA_MAX_BYTES) return 'uploadErrMediaSize';
+  return null;
+}
+
+export function validateJacketFile(file: FileLike | null | undefined): string | null {
+  if (!file) return null;
+  if (!imageKindOf(file)) return 'uploadErrJacketType';
+  if (file.size < 1 || file.size > JACKET_MAX_BYTES) return 'uploadErrJacketSize';
+  return null;
+}
+
+export function validateLrcFile(file: FileLike | null | undefined): string | null {
+  if (!file) return null;
+  if (!isLrcFile(file)) return 'uploadErrLrcType';
+  if (file.size < 1 || file.size > LRC_MAX_BYTES) return 'uploadErrLrcSize';
+  return null;
+}
+
+/** 첫 번째 오류의 i18n 키 (통과면 null) */
+export function validateUploadForm(v: UploadFormValues): string | null {
+  const title = v.title.trim();
+  if (!title) return 'uploadErrTitleRequired';
+  if (title.length > TRACK_TITLE_MAX) return 'uploadErrTitleLong';
+  if (v.artist.trim().length > TRACK_ARTIST_MAX) return 'uploadErrArtistLong';
+  if (v.memo.length > TRACK_MEMO_MAX) return 'uploadErrMemoLong';
+  if (v.visibility !== 'public' && v.visibility !== 'private') return 'uploadErrGeneric';
+  return validateMediaFile(v.mediaFile) ?? validateJacketFile(v.jacketFile) ?? validateLrcFile(v.lrcFile);
+}
+
+/* ------------------------------------------------------------------ *
+ * 업로드
+ * ------------------------------------------------------------------ */
+
+export type UploadStage = 'media' | 'jacket' | 'lrc' | 'doc';
+export type UploadStageStatus = 'idle' | 'working' | 'done' | 'skipped' | 'failed';
+export type UploadProgressFn = (stage: UploadStage, status: UploadStageStatus) => void;
+
+export interface UploadTrackInput extends UploadFormValues {
+  user: AuthUser;
+  onProgress?: UploadProgressFn;
+}
+
+export interface UploadTrackResult {
+  track: Track;
+}
+
+interface CreateUploadUrlResponse {
+  ok?: boolean;
+  path?: string;
+  uploadUrl?: string;
+  method?: string;
+  headers?: Record<string, string>;
+  contentType?: string;
+  visibility?: string;
+}
+
+async function uploadOne(
+  trackId: string,
+  fileName: string,
+  contentType: string,
+  file: File,
+  visibility: TrackVisibility
+): Promise<{ path: string; url: string }> {
+  const meta = await callFn<CreateUploadUrlResponse>('createTrackUploadUrl', {
+    trackId,
+    fileName,
+    contentType,
+    sizeBytes: file.size,
+    visibility,
+  });
+  if (!meta || !meta.uploadUrl || !meta.path) throw new TrackError('uploadErrGeneric', 'upload-session-missing');
+  const method = (meta.method || 'PUT').toUpperCase();
+  const res = await withTimeout(
+    fetch(meta.uploadUrl, {
+      method,
+      headers: meta.headers ?? { 'Content-Type': contentType },
+      body: file,
+    }),
+    UPLOAD_TIMEOUT_MS
+  );
+  if (!res.ok) {
+    throw new TrackError('uploadErrNetwork', `upload-http-${res.status}`);
+  }
+  return { path: meta.path, url: firebaseStorageUrl(meta.path) };
+}
+
+/** 업로드 파일의 길이(초)를 브라우저 메타데이터로 읽는다 — 실패하면 undefined (durationSec 선택 필드) */
+function readMediaDuration(file: File, mediaType: MediaType): Promise<number | undefined> {
+  return new Promise<number | undefined>((resolve) => {
+    let objectUrl = '';
+    let settled = false;
+    const el = document.createElement(mediaType === 'video' ? 'video' : 'audio');
+    const timer = window.setTimeout(() => finish(undefined), 3000);
+    function finish(sec: number | undefined): void {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      try {
+        el.removeAttribute('src');
+        el.load();
+      } catch {
+        /* ignore */
+      }
+      if (objectUrl) {
+        try {
+          URL.revokeObjectURL(objectUrl);
+        } catch {
+          /* ignore */
+        }
+      }
+      resolve(sec);
+    }
+    try {
+      objectUrl = URL.createObjectURL(file);
+    } catch {
+      finish(undefined);
+      return;
+    }
+    el.preload = 'metadata';
+    el.onloadedmetadata = () => {
+      const d = el.duration;
+      finish(Number.isFinite(d) && d > 0 && d <= 86400 ? Math.round(d * 1000) / 1000 : undefined);
+    };
+    el.onerror = () => finish(undefined);
+    el.src = objectUrl;
+  });
+}
+
+/**
+ * 업로드 전체 흐름 — createTrackUploadUrl → PUT → (자켓 · .lrc) → tracks/{trackId} setDoc.
+ * 성공하면 목록에 바로 넣을 수 있는 Track(createdAt = 현재 시각) 을 돌려준다.
+ */
+export async function uploadTrack(input: UploadTrackInput): Promise<UploadTrackResult> {
+  const invErr = validateUploadForm(input);
+  if (invErr) throw new TrackError(invErr);
+  if (!input.user || !input.user.uid) throw new TrackError('uploadErrLoginRequired', 'auth-required');
+
+  const media = input.mediaFile as File;
+  const mediaKind = mediaKindOf(media) as MediaKind;
+  const jacket = input.jacketFile;
+  const jacketKind = imageKindOf(jacket);
+  const lrc = input.lrcFile;
+  const progress: UploadProgressFn = input.onProgress ?? (() => undefined);
+  const trackId = makeTrackId();
+  const visibility: TrackVisibility = input.visibility;
+  const paths: TrackStoragePaths = {};
+
+  /* 1) 미디어 (필수) */
+  progress('media', 'working');
+  try {
+    const up = await uploadOne(trackId, mediaKind.uploadName, mediaKind.contentType, media, visibility);
+    paths.media = up.path;
+  } catch (e) {
+    progress('media', 'failed');
+    throw new TrackError(uploadErrorKey(e));
+  }
+  progress('media', 'done');
+
+  /* 2) 자켓 이미지 (선택) */
+  if (jacket && jacketKind) {
+    progress('jacket', 'working');
+    try {
+      const up = await uploadOne(trackId, jacketKind.uploadName, jacketKind.contentType, jacket, visibility);
+      paths.jacket = up.path;
+    } catch (e) {
+      progress('jacket', 'failed');
+      throw new TrackError(uploadErrorKey(e));
+    }
+    progress('jacket', 'done');
+  } else {
+    progress('jacket', 'skipped');
+  }
+
+  /* 3) .lrc 가사 (선택) — 문자열도 문서에 함께 저장한다 */
+  let lrcText: string | undefined;
+  if (lrc) {
+    progress('lrc', 'working');
+    try {
+      lrcText = await lrc.text();
+      const up = await uploadOne(trackId, 'lyrics.lrc', 'text/plain', lrc, visibility);
+      paths.lrc = up.path;
+    } catch (e) {
+      progress('lrc', 'failed');
+      throw new TrackError(uploadErrorKey(e));
+    }
+    progress('lrc', 'done');
+  } else {
+    progress('lrc', 'skipped');
+  }
+
+  /* 4) 곡 정보 문서 */
+  progress('doc', 'working');
+  const durationSec = await readMediaDuration(media, mediaKind.mediaType);
+  const mediaUrl = paths.media ? firebaseStorageUrl(paths.media) : '';
+  const jacketUrl = paths.jacket ? firebaseStorageUrl(paths.jacket) : '';
+  const lrcUrl = paths.lrc ? firebaseStorageUrl(paths.lrc) : '';
+  const title = input.title.trim();
+  const artist = input.artist.trim();
+  const memo = input.memo.trim();
+  try {
+    const fb = await getFirebase();
+    const F = fb.fsMod;
+    const docData: Record<string, unknown> = {
+      authorUid: input.user.uid,
+      title,
+      visibility,
+      mediaType: mediaKind.mediaType,
+      createdAt: F.serverTimestamp(),
+      audioUrl: mediaUrl,
+      storagePaths: paths,
+    };
+    if (artist) docData.artist = artist;
+    if (memo) docData.memo = memo;
+    if (typeof durationSec === 'number') docData.durationSec = durationSec;
+    if (mediaKind.mediaType === 'video') docData.videoUrl = mediaUrl;
+    if (jacketUrl) docData.jacketUrl = jacketUrl;
+    if (lrcText) {
+      docData.lrc = lrcText;
+      if (lrcUrl) docData.lrcUrl = lrcUrl;
+    }
+    await withTimeout(Promise.resolve(F.setDoc(F.doc(fb.db, TRACKS_COLLECTION, trackId), docData)), CALL_TIMEOUT_MS);
+  } catch (e) {
+    progress('doc', 'failed');
+    /* 문서 생성 실패 — 올린 파일은 정리 시도(고아 0건) */
+    try {
+      await callFn('deleteTrackMedia', { trackId }, 15000);
+    } catch {
+      /* ignore */
+    }
+    throw new TrackError(uploadErrorKey(e));
+  }
+  progress('doc', 'done');
+
+  const now = Date.now();
+  const track: Track = {
+    id: `fs-${trackId}`,
+    docId: trackId,
+    title,
+    artist,
+    audioSrc: mediaUrl,
+    jacketSrc: jacketUrl,
+    videoSrc: mediaKind.mediaType === 'video' ? mediaUrl : undefined,
+    lrcText,
+    lrcUrl: lrcText ? undefined : lrcUrl || undefined,
+    durationSec: typeof durationSec === 'number' ? durationSec : undefined,
+    source: 'firestore',
+    createdAt: now,
+    authorUid: input.user.uid,
+    visibility,
+    mediaType: mediaKind.mediaType,
+    memo: memo || undefined,
+    storagePaths: paths,
+  };
+  return { track };
+}
+
+/* ------------------------------------------------------------------ *
+ * 공개 범위 변경 · 삭제 · 메모
+ * ------------------------------------------------------------------ */
+
+function requireDocId(track: Track): string {
+  if (!track.docId) throw new TrackError('uploadErrGeneric', 'missing-doc-id');
+  return track.docId;
+}
+
+/**
+ * 🌐 공개 ↔ 🔒 비공개 — Callable `updateTrackVisibility` (Storage customMetadata) → Firestore `updateDoc`.
+ * 문서 갱신이 실패하면 Storage 메타데이터를 원래 값으로 되돌리려 시도한다(불일치 방지).
+ */
+export async function changeTrackVisibility(track: Track, next: TrackVisibility): Promise<void> {
+  const trackId = requireDocId(track);
+  const prev: TrackVisibility = track.visibility === 'private' ? 'private' : 'public';
+  if (next === prev) return;
+  await callFn('updateTrackVisibility', { trackId, visibility: next });
+  try {
+    const fb = await getFirebase();
+    const F = fb.fsMod;
+    await withTimeout(Promise.resolve(F.updateDoc(F.doc(fb.db, TRACKS_COLLECTION, trackId), { visibility: next })), CALL_TIMEOUT_MS);
+  } catch (e) {
+    try {
+      await callFn('updateTrackVisibility', { trackId, visibility: prev }, 15000);
+    } catch {
+      /* ignore — 문서는 그대로이므로 사용자에게 오류만 알린다 */
+    }
+    throw new TrackError(visibilityErrorKey(e));
+  }
+}
+
+/**
+ * 곡 삭제 — Firestore `deleteDoc` 먼저(실패 시 아무것도 지워지지 않음) → Callable `deleteTrackMedia`.
+ * `onTrackDeleted` 트리거가 같은 접두사 정리를 안전망으로 한 번 더 수행한다.
+ */
+export async function deleteTrack(track: Track): Promise<void> {
+  const trackId = requireDocId(track);
+  const fb = await getFirebase();
+  const F = fb.fsMod;
+  try {
+    await withTimeout(Promise.resolve(F.deleteDoc(F.doc(fb.db, TRACKS_COLLECTION, trackId))), CALL_TIMEOUT_MS);
+  } catch (e) {
+    throw new TrackError(deleteErrorKey(e));
+  }
+  try {
+    await callFn('deleteTrackMedia', { trackId }, 20000);
+  } catch {
+    /* 문서는 이미 삭제 → onTrackDeleted 트리거가 Storage 를 정리한다 */
+  }
+  forgetResolvedMedia(track.id);
+}
+
+/** 원곡 작성자 메모 저장 — `tracks/{trackId}.memo` (≤2,000자) */
+export async function updateTrackMemo(track: Track, memo: string): Promise<string> {
+  const trackId = requireDocId(track);
+  const value = String(memo ?? '').trim();
+  if (value.length > TRACK_MEMO_MAX) throw new TrackError('trackMemoTooLong', 'too-long');
+  try {
+    const fb = await getFirebase();
+    const F = fb.fsMod;
+    await withTimeout(Promise.resolve(F.updateDoc(F.doc(fb.db, TRACKS_COLLECTION, trackId), { memo: value })), CALL_TIMEOUT_MS);
+  } catch (e) {
+    throw new TrackError(e instanceof TrackError ? e.i18nKey : 'trackMemoSaveError');
+  }
+  return value;
+}
+
+/* ------------------------------------------------------------------ *
+ * 비공개 트랙 미디어 — 작성자 본인 인증(Storage SDK getBlob) → object URL
+ * ------------------------------------------------------------------ */
+
+export interface ResolvedMedia {
+  audioSrc?: string;
+  videoSrc?: string;
+  jacketSrc?: string;
+}
+
+const resolvedCache = new Map<string, Promise<ResolvedMedia | null>>();
+const resolvedUrls = new Map<string, ResolvedMedia>();
+
+export function getResolvedMedia(trackId: string): ResolvedMedia | undefined {
+  return resolvedUrls.get(trackId);
+}
+
+/** 삭제된 트랙의 object URL 정리 */
+export function forgetResolvedMedia(trackId: string): void {
+  const m = resolvedUrls.get(trackId);
+  if (m) {
+    for (const u of [m.audioSrc, m.videoSrc, m.jacketSrc]) {
+      if (u && u.startsWith('blob:')) {
+        try {
+          URL.revokeObjectURL(u);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+  resolvedUrls.delete(trackId);
+  resolvedCache.delete(trackId);
+}
+
+async function blobObjectUrl(path: string): Promise<string> {
+  const fb = await getFirebase();
+  const S = fb.stsMod;
+  const blob = await withTimeout(Promise.resolve(S.getBlob(S.ref(fb.storage, path))), 20000);
+  return URL.createObjectURL(blob);
+}
+
+/**
+ * 비공개 트랙(작성자 본인)의 미디어 · 자켓을 인증된 Storage SDK 로 읽어 object URL 로 돌려준다.
+ * 공개 트랙 · 샘플 트랙에는 쓰지 않는다(App 이 private + firestore 일 때만 호출).
+ */
+export function resolvePrivateMedia(track: Track): Promise<ResolvedMedia | null> {
+  const cached = resolvedCache.get(track.id);
+  if (cached) return cached;
+  const job = (async (): Promise<ResolvedMedia | null> => {
+    const paths = track.storagePaths;
+    if (!paths || (!paths.media && !paths.jacket)) return null;
+    const out: ResolvedMedia = {};
+    if (paths.media) {
+      const url = await blobObjectUrl(paths.media);
+      out.audioSrc = url;
+      if (track.mediaType === 'video') out.videoSrc = url;
+    }
+    if (paths.jacket) {
+      try {
+        out.jacketSrc = await blobObjectUrl(paths.jacket);
+      } catch {
+        /* 자켓은 선택 — 없으면 플레이스홀더 */
+      }
+    }
+    if (!out.audioSrc && !out.jacketSrc) return null;
+    resolvedUrls.set(track.id, out);
+    return out;
+  })();
+  const guarded = job.catch(() => {
+    resolvedCache.delete(track.id);
+    return null;
+  });
+  resolvedCache.set(track.id, guarded);
+  return guarded;
+}

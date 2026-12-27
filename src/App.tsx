@@ -8,6 +8,8 @@ import { MemoTab } from './components/MemoTab';
 import { AuthModal } from './components/AuthModal';
 import { MoreSheet } from './components/MoreSheet';
 import { FontSelectModal } from './components/FontSelectModal';
+import { UploadSheet } from './components/UploadSheet';
+import { ConfirmDialog } from './components/ConfirmDialog';
 import { Toast, type ToastState, type ToastTone } from './components/Toast';
 import { Icon } from './components/Icons';
 import { useI18n } from './hooks/useI18n';
@@ -22,9 +24,32 @@ import { fetchTracksFromFirestore } from './lib/firebase';
 import { findActiveLineIndex } from './lib/lrc';
 import { SAMPLE_TRACKS } from './lib/samples';
 import { APP_VERSION } from './lib/appInfo';
-import type { Track } from './types/dmp';
+import {
+  TrackError,
+  changeTrackVisibility,
+  deleteErrorKey,
+  deleteTrack,
+  forgetResolvedMedia,
+  resolvePrivateMedia,
+  updateTrackMemo,
+  visibilityErrorKey,
+  type ResolvedMedia,
+} from './lib/trackStore';
+import type { Track, TrackVisibility } from './types/dmp';
 
 type SheetKind = 'playlist' | 'memo';
+
+/** 비공개 Firestore 트랙은 작성자 인증 object URL 이 준비될 때까지 직접 주소를 노출하지 않는다 */
+function applyResolvedMedia(tr: Track, res?: ResolvedMedia): Track {
+  if (tr.source !== 'firestore' || tr.visibility !== 'private') return tr;
+  return {
+    ...tr,
+    audioSrc: res?.audioSrc ?? '',
+    videoSrc: res?.videoSrc,
+    jacketSrc: res?.jacketSrc ?? '',
+    lrcUrl: undefined,
+  };
+}
 
 export default function App() {
   const { lang, langs, t, setLang } = useI18n();
@@ -34,9 +59,13 @@ export default function App() {
   const auth = useAuth();
 
   const [remoteTracks, setRemoteTracks] = useState<Track[]>([]);
+  const [mediaResolved, setMediaResolved] = useState<Record<string, ResolvedMedia>>({});
   const [sheet, setSheet] = useState<SheetKind | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [confirmTrack, setConfirmTrack] = useState<Track | null>(null);
+  const [busyDocId, setBusyDocId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -56,27 +85,57 @@ export default function App() {
     []
   );
 
-  // Firestore `tracks` 조회 — 첫 페인트 뒤 한 번만 시도. 규칙 배포 전/오프라인이면 조용히 실패하고 로컬 샘플 트랙 유지.
+  // Firestore `tracks` 조회 — Auth 상태가 확정된 뒤(로그인 시 내 비공개 곡 포함) 한 번.
+  // 규칙 오류/오프라인이면 조용히 실패하고 로컬 샘플 트랙 유지(콘솔 에러 없음).
+  const authReady = auth.ready;
+  const authUid = auth.user?.uid ?? null;
   useEffect(() => {
+    if (!authReady) return undefined;
     let alive = true;
     const timer = window.setTimeout(() => {
-      void fetchTracksFromFirestore().then((res) => {
+      void fetchTracksFromFirestore(authUid).then((res) => {
         if (!alive) return;
-        if (res.status === 'ok' && res.tracks.length) setRemoteTracks(res.tracks);
+        if (res.status === 'ok' || res.status === 'empty') setRemoteTracks(res.tracks);
       });
-    }, 500);
+    }, 300);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [authReady, authUid]);
 
   const tracks = useMemo(() => (remoteTracks.length ? remoteTracks : SAMPLE_TRACKS), [remoteTracks]);
   const trackSource: 'sample' | 'firestore' = remoteTracks.length ? 'firestore' : 'sample';
-  const player = useMusicPlayer(tracks);
+  const playableTracks = useMemo(() => tracks.map((tr) => applyResolvedMedia(tr, mediaResolved[tr.id])), [tracks, mediaResolved]);
+  const player = useMusicPlayer(playableTracks);
   const lyrics = useLyrics(player.track);
-  const memos = useMemos(player.track?.id ?? null);
+  const currentTrack = tracks[player.index] ?? null;
+  const memos = useMemos(currentTrack?.id ?? null);
   const activeLyricIndex = useMemo(() => findActiveLineIndex(lyrics.lines, player.currentTime), [lyrics.lines, player.currentTime]);
+
+  // 비공개 트랙(작성자 본인)의 미디어 · 자켓을 인증된 Storage SDK 로 읽어 object URL 로 바꾼다.
+  useEffect(() => {
+    const tr = player.track;
+    if (!tr || tr.source !== 'firestore' || tr.visibility !== 'private' || !tr.docId) return undefined;
+    if (mediaResolved[tr.id]) return undefined;
+    let alive = true;
+    void resolvePrivateMedia(tr).then((res) => {
+      if (!alive || !res) return;
+      setMediaResolved((prev) => (prev[tr.id] ? prev : { ...prev, [tr.id]: res }));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [player.track, mediaResolved]);
+
+  const jacketOverrides = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const id of Object.keys(mediaResolved)) {
+      const j = mediaResolved[id]?.jacketSrc;
+      if (j) out[id] = j;
+    }
+    return out;
+  }, [mediaResolved]);
 
   const handleRepeat = useCallback(() => {
     const mode = player.cycleRepeat();
@@ -119,6 +178,97 @@ export default function App() {
     [memos, showToast, t]
   );
 
+  const handleOpenUpload = useCallback(() => {
+    if (!auth.user) {
+      setSheet(null);
+      setAuthOpen(true);
+      showToast(t('uploadLoginNeededToast'));
+      return;
+    }
+    setSheet(null);
+    setUploadOpen(true);
+  }, [auth.user, showToast, t]);
+
+  const handleUploaded = useCallback(
+    (tr: Track) => {
+      setRemoteTracks((prev) => [tr, ...prev.filter((p) => p.docId !== tr.docId)]);
+      setUploadOpen(false);
+      setSheet(null);
+      // 새 곡을 맨 위에 넣고 자동 선택한다 — 업로드 직후라 자동 재생은 하지 않는다.
+      player.selectTrack(0, false);
+      if (tr.source === 'firestore' && tr.visibility === 'private') {
+        void resolvePrivateMedia(tr).then((res) => {
+          if (!res) return;
+          setMediaResolved((prev) => (prev[tr.id] ? prev : { ...prev, [tr.id]: res }));
+        });
+      }
+    },
+    [player]
+  );
+
+  const handleToggleVisibility = useCallback(
+    async (track: Track) => {
+      if (!auth.user || track.source !== 'firestore' || !track.docId || track.authorUid !== auth.user.uid) return;
+      const next: TrackVisibility = track.visibility === 'private' ? 'public' : 'private';
+      setBusyDocId(track.docId);
+      try {
+        await changeTrackVisibility(track, next);
+        setRemoteTracks((prev) => prev.map((p) => (p.docId === track.docId ? { ...p, visibility: next } : p)));
+        showToast(next === 'public' ? t('visChangedPublicToast') : t('visChangedPrivateToast'), 'success');
+      } catch (e) {
+        showToast(t(visibilityErrorKey(e)), 'error');
+      } finally {
+        setBusyDocId(null);
+      }
+    },
+    [auth.user, showToast, t]
+  );
+
+  const handleRequestDelete = useCallback((track: Track) => {
+    setConfirmTrack(track);
+  }, []);
+
+  const handleConfirmDelete = useCallback(async () => {
+    const track = confirmTrack;
+    if (!track || !track.docId) return;
+    setBusyDocId(track.docId);
+    try {
+      await deleteTrack(track);
+      if (player.track?.id === track.id) player.pause();
+      forgetResolvedMedia(track.id);
+      setMediaResolved((prev) => {
+        if (!(track.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[track.id];
+        return next;
+      });
+      setRemoteTracks((prev) => prev.filter((p) => p.docId !== track.docId));
+      setConfirmTrack(null);
+      showToast(t('trackDeletedToast'), 'success');
+    } catch (e) {
+      setConfirmTrack(null);
+      showToast(t(deleteErrorKey(e)), 'error');
+    } finally {
+      setBusyDocId(null);
+    }
+  }, [confirmTrack, player, showToast, t]);
+
+  const handleSaveTrackMemo = useCallback(
+    async (track: Track, memo: string): Promise<boolean> => {
+      try {
+        const saved = await updateTrackMemo(track, memo);
+        setRemoteTracks((prev) => prev.map((p) => (p.docId === track.docId ? { ...p, memo: saved || undefined } : p)));
+        showToast(t('trackMemoSavedToast'), 'success');
+        return true;
+      } catch (e) {
+        const key = e instanceof TrackError ? e.i18nKey : 'trackMemoSaveError';
+        showToast(t(key), 'error');
+        return false;
+      }
+    },
+    [showToast, t]
+  );
+
   const handleClearCache = useCallback(() => {
     showToast(t('cacheClearedToast'));
     const run = async (): Promise<void> => {
@@ -142,6 +292,10 @@ export default function App() {
 
   const openAuthFromMore = useCallback(() => {
     setMoreOpen(false);
+    setAuthOpen(true);
+  }, []);
+
+  const openAuthFromComments = useCallback(() => {
     setAuthOpen(true);
   }, []);
 
@@ -217,20 +371,56 @@ export default function App() {
           </button>
         </div>
         {sheet === 'playlist' && (
-          <PlaylistTab t={t} tracks={tracks} currentIndex={player.index} isPlaying={player.isPlaying} source={trackSource} onSelect={handleSelectTrack} />
+          <PlaylistTab
+            t={t}
+            tracks={tracks}
+            currentIndex={player.index}
+            isPlaying={player.isPlaying}
+            source={trackSource}
+            user={auth.user}
+            jacketOverrides={jacketOverrides}
+            busyDocId={busyDocId}
+            onSelect={handleSelectTrack}
+            onOpenUpload={handleOpenUpload}
+            onToggleVisibility={(tr) => void handleToggleVisibility(tr)}
+            onRequestDelete={handleRequestDelete}
+          />
         )}
         {sheet === 'memo' && (
           <MemoTab
             t={t}
-            track={player.track}
+            track={currentTrack}
             user={auth.user}
             memos={memos.memos}
             onAdd={handleAddMemo}
             onRemove={handleRemoveMemo}
             onToast={showToast}
+            onOpenAuth={openAuthFromComments}
+            onSaveTrackMemo={handleSaveTrackMemo}
           />
         )}
       </BottomSheet>
+
+      <UploadSheet
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        t={t}
+        user={auth.user}
+        onOpenAuth={() => setAuthOpen(true)}
+        onUploaded={handleUploaded}
+        onToast={showToast}
+      />
+
+      <ConfirmDialog
+        open={confirmTrack !== null}
+        title={t('confirmDeleteTitle')}
+        desc={t('confirmDeleteDesc')}
+        confirmLabel={t('confirmDelete')}
+        cancelLabel={t('confirmCancel')}
+        busy={busyDocId !== null && busyDocId === confirmTrack?.docId}
+        onCancel={() => setConfirmTrack(null)}
+        onConfirm={() => void handleConfirmDelete()}
+      />
 
       <MoreSheet
         open={moreOpen}

@@ -32,7 +32,8 @@ export interface MusicPlayerApi {
   next: () => void;
   prev: () => void;
   seek: (sec: number) => void;
-  selectTrack: (index: number) => void;
+  /** 트랙 선택 — autoplay=false 면 선택만 하고 재생은 하지 않는다(업로드 직후 자동 선택 등) */
+  selectTrack: (index: number, autoplay?: boolean) => void;
   cycleRepeat: () => RepeatMode;
   cycleRate: () => PlaybackRate;
   toggleVideoMode: () => void;
@@ -67,7 +68,9 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
   const track = tracks[index] ?? null;
   const canUseVideo = !!track?.videoSrc;
   const usingVideo = videoMode && canUseVideo;
-  const mediaKey = track ? `${track.source}:${track.id}|${usingVideo ? 'video' : 'audio'}` : 'none';
+  // 미디어 주소까지 키에 넣는다 — 비공개 트랙의 인증 object URL 이 늦게 붙어도 리스너를 다시 연결한다.
+  const mediaSrc = track ? (usingVideo ? track.videoSrc ?? '' : track.audioSrc ?? '') : '';
+  const mediaKey = track ? `${track.source}:${track.id}|${usingVideo ? 'video' : 'audio'}|${mediaSrc}` : 'none';
 
   // 트랙 목록이 바뀌어 인덱스가 범위를 벗어나면 첫 트랙으로
   useEffect(() => {
@@ -76,11 +79,12 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
   }, [tracks]);
 
   // 트랙이 바뀌면 시간·길이 초기화 (모드가 바뀔 때는 mediaKey 효과가 이어서 처리)
+  // 영상 트랙(mediaType === 'video')은 처음부터 영상 스테이지로 보여 준다.
   useEffect(() => {
     setCurrentTime(0);
     setDuration(track?.durationSec ?? 0);
     setErrorKey('');
-    if (!canUseVideo && videoMode) setVideoMode(false);
+    setVideoMode(!!track && track.mediaType === 'video' && !!track.videoSrc);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [track?.id, canUseVideo]);
 
@@ -227,11 +231,15 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
   }, []);
 
   const goTo = useCallback(
-    (nextIndex: number) => {
+    (nextIndex: number, autoplay = true) => {
       const list = tracksRef.current;
       if (!list.length) return;
       const target = ((nextIndex % list.length) + list.length) % list.length;
       if (target === indexRef.current) {
+        if (!autoplay) {
+          pendingAutoplayRef.current = false;
+          return;
+        }
         // 같은 트랙 — 처음부터 다시 재생
         pendingAutoplayRef.current = true;
         const el = mediaElRef.current;
@@ -246,7 +254,7 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
         }
         return;
       }
-      pendingAutoplayRef.current = true;
+      pendingAutoplayRef.current = autoplay;
       setIndex(target);
     },
     [play]
@@ -262,7 +270,7 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
     goTo(indexRef.current - 1);
   }, [goTo, seek]);
 
-  const selectTrack = useCallback((i: number) => goTo(i), [goTo]);
+  const selectTrack = useCallback((i: number, autoplay = true) => goTo(i, autoplay), [goTo]);
 
   const cycleRepeat = useCallback((): RepeatMode => {
     const cur = REPEAT_ORDER.indexOf(repeatRef.current);

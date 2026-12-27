@@ -36,7 +36,7 @@ export function PlayerCard({ player, t, onCycleRepeat, onCycleRate }: PlayerCard
         <div className="jacket-frame">
           {usingVideo && track?.videoSrc ? (
             <video ref={player.mediaRef} className="media-video" src={track.videoSrc} playsInline preload="metadata" data-testid="media-video" />
-          ) : track ? (
+          ) : track && track.jacketSrc ? (
             <img
               className="jacket-img"
               data-testid="jacket-img"
@@ -44,6 +44,11 @@ export function PlayerCard({ player, t, onCycleRepeat, onCycleRate }: PlayerCard
               alt={t('jacketAlt', { title: track.title })}
               draggable={false}
             />
+          ) : track ? (
+            <div className="jacket-empty" data-testid="jacket-empty" role="img" aria-label={t('jacketPlaceholder')}>
+              <Icon name="jacket" size={54} />
+              <span>{track.source === 'firestore' && track.visibility === 'private' && !track.audioSrc ? t('mediaLoading') : t('jacketPlaceholder')}</span>
+            </div>
           ) : null}
         </div>
         {canUseVideo && (
@@ -52,9 +57,9 @@ export function PlayerCard({ player, t, onCycleRepeat, onCycleRate }: PlayerCard
             <span>{usingVideo ? t('videoToggleToJacket') : t('videoToggleToVideo')}</span>
           </button>
         )}
-        {track && !usingVideo && (
+        {track && !usingVideo && track.audioSrc ? (
           <audio ref={player.mediaRef} className="media-audio" src={track.audioSrc} preload="metadata" data-testid="media-audio" />
-        )}
+        ) : null}
       </div>
 
       <div className="track-meta">
