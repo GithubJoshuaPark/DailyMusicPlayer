@@ -2399,10 +2399,10 @@ html[data-handwriting='1'] *:not(img):not(video):not(svg):not(path):not(rect):no
   --jb-accent: #8a4b08;
   --jb-accent-bright: #8a4b08;
   --jb-on-gold: #23180a;
-  --jb-panel-bg: rgba(255, 250, 244, 0.64);
+  --jb-panel-bg: rgba(255, 250, 244, 0.42);
   --jb-panel-border: rgba(255, 255, 255, 0.72);
   --jb-panel-shadow: 0 12px 30px rgba(40, 30, 20, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.75);
-  --jb-glass-btn: rgba(255, 255, 255, 0.48);
+  --jb-glass-btn: rgba(255, 255, 255, 0.34);
   --jb-glass-btn-border: rgba(255, 255, 255, 0.78);
   --jb-glass-btn-shadow: 0 4px 14px rgba(40, 30, 20, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.7);
   --jb-glass-on: rgba(214, 152, 62, 0.22);
@@ -2433,10 +2433,10 @@ html[data-theme='dark'] .player.has-jacket-bg {
   --jb-ink-soft: #e6e1d6;
   --jb-accent: #ffd98c;
   --jb-accent-bright: #ffe1a3;
-  --jb-panel-bg: rgba(28, 32, 54, 0.56);
+  --jb-panel-bg: rgba(28, 32, 54, 0.36);
   --jb-panel-border: rgba(255, 255, 255, 0.24);
   --jb-panel-shadow: 0 14px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  --jb-glass-btn: rgba(28, 32, 54, 0.44);
+  --jb-glass-btn: rgba(28, 32, 54, 0.30);
   --jb-glass-btn-border: rgba(255, 255, 255, 0.22);
   --jb-glass-btn-shadow: 0 4px 14px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   --jb-glass-on: rgba(255, 217, 140, 0.16);
@@ -2518,8 +2518,8 @@ html[data-theme='dark'] .player.has-jacket-bg {
   background: var(--jb-panel-bg);
   border: 1px solid var(--jb-panel-border);
   box-shadow: var(--jb-panel-shadow);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  backdrop-filter: blur(12px) saturate(135%);
 }
 
 /* 트랙 메타 */
