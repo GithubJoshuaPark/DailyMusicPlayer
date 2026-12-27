@@ -834,6 +834,11 @@ html[data-theme='dark'] .orb-c {
   font-weight: 800;
   opacity: 1;
 }
+/* 타임스탬프 없는 일반 텍스트 가사(.txt) 폴백 — 싱크 없이 모든 줄을 같은 밝기로 */
+.lyric-line.is-plain {
+  opacity: 1;
+  cursor: default;
+}
 .lyrics-empty {
   margin: 0;
   padding: 26px 8px;

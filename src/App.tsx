@@ -111,7 +111,10 @@ export default function App() {
   const lyrics = useLyrics(player.track);
   const currentTrack = tracks[player.index] ?? null;
   const memos = useMemos(currentTrack?.id ?? null);
-  const activeLyricIndex = useMemo(() => findActiveLineIndex(lyrics.lines, player.currentTime), [lyrics.lines, player.currentTime]);
+  const activeLyricIndex = useMemo(
+    () => (lyrics.plain ? -1 : findActiveLineIndex(lyrics.lines, player.currentTime)),
+    [lyrics.plain, lyrics.lines, player.currentTime]
+  );
 
   // 비공개 트랙(작성자 본인)의 미디어 · 자켓을 인증된 Storage SDK 로 읽어 object URL 로 바꾼다.
   useEffect(() => {
@@ -318,7 +321,7 @@ export default function App() {
 
       <main className="stage">
         <PlayerCard player={player} t={t} onCycleRepeat={handleRepeat} onCycleRate={handleRate} />
-        <LyricsPanel t={t} lines={lyrics.lines} activeIndex={activeLyricIndex} onJump={handleJump} />
+        <LyricsPanel t={t} lines={lyrics.lines} activeIndex={activeLyricIndex} onJump={handleJump} plain={lyrics.plain === true} />
       </main>
 
       <nav className="dock" aria-label={t('sheetPlaylistTitle')}>

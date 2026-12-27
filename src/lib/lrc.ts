@@ -1,12 +1,14 @@
 import type { LyricLine, ParsedLrc } from '../types/dmp';
 
 /**
- * `.lrc` 파싱 + 싱크 가사 유틸
+ * `.lrc` / `.txt` 가사 파싱 + 싱크 가사 유틸
  *
  *  - `[mm:ss.xx]`, `[mm:ss.xxx]`, `[mm:ss]`, `[hh:mm:ss.xx]` 타임태그를 모두 읽는다.
  *  - 한 줄에 타임태그가 여러 개(`[00:12.30][01:30.00]후렴`)면 각각 별도 줄로 펼친다.
  *  - `[ti:제목]` · `[ar:가수]` · `[al:앨범]` · `[length:02:32]` 같은 메타 태그는 meta 로 모은다.
  *  - 시간순 정렬 · 앞뒤 공백 제거 · 빈 가사 줄은 버린다.
+ *  - 타임태그가 하나도 없는 일반 텍스트 `.txt` 가사도 빈 화면이 되지 않도록, 메타 태그·빈 줄을 뺀
+ *    각 줄을 `time: 0` · `plain: true` 로 돌려준다(싱크 하이라이트 없이 전체 줄 표시).
  */
 
 const TIME_TAG_RE = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
@@ -22,6 +24,7 @@ function fractionToSeconds(frac: string | undefined): number {
 export function parseLrc(source: string): ParsedLrc {
   const meta: Record<string, string> = {};
   const lines: LyricLine[] = [];
+  const plainLines: string[] = [];
   if (!source) return { meta, lines };
 
   const rawLines = source.replace(/^\uFEFF/, '').split(/\r?\n/);
@@ -47,7 +50,10 @@ export function parseLrc(source: string): ParsedLrc {
       times.push(Number(m[1]) * 60 + Number(m[2]) + fractionToSeconds(m[3]));
       TIME_TAG_RE.lastIndex = lastEnd;
     }
-    if (!times.length) continue;
+    if (!times.length) {
+      plainLines.push(line);
+      continue;
+    }
 
     const text = line.slice(lastEnd).trim();
     if (!text) continue;
@@ -55,6 +61,11 @@ export function parseLrc(source: string): ParsedLrc {
     for (const time of times) {
       lines.push({ time, text });
     }
+  }
+
+  // 타임태그가 하나도 없는 일반 텍스트 가사(.txt) — 줄 그대로 싱크 없이 폴백
+  if (!lines.length && plainLines.length) {
+    return { meta, lines: plainLines.map((text) => ({ time: 0, text })), plain: true };
   }
 
   lines.sort((a, b) => a.time - b.time);

@@ -13,10 +13,12 @@ export interface LyricLine {
   text: string;
 }
 
-/** `.lrc` 파싱 결과 — 메타 태그([ti:] · [ar:] · [al:] · [length:] …)와 시간순 가사 줄 */
+/** `.lrc` / `.txt` 파싱 결과 — 메타 태그([ti:] · [ar:] · [al:] · [length:] …)와 시간순 가사 줄 */
 export interface ParsedLrc {
   meta: Record<string, string>;
   lines: LyricLine[];
+  /** 타임스탬프 없는 일반 텍스트 가사 폴백이면 true (싱크 없이 모든 줄 표시 · time 은 0) */
+  plain?: boolean;
 }
 
 export type TrackSource = 'sample' | 'firestore';
