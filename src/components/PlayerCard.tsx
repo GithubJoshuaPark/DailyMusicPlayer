@@ -28,7 +28,9 @@ export function PlayerCard({ player, t, onCycleRepeat, onCycleRate }: PlayerCard
   const pct = duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0;
   const repeatText = t(repeatLabelKey(repeat));
   const sub = [track?.artist, track?.album].filter(Boolean).join(' · ');
-  // PR #4 — 자켓이 있고 영상 모드가 아니면 정사각 액자를 걷어내고 카드 전체를 자켓으로 채운다(풀블리드 배경).
+  // PR #5 — 자켓이 있고 영상 모드가 아니면 정사각 액자를 걷어내고 카드 전체를 자켓으로 채운다(풀블리드 배경).
+  // 검정 스크림 없이 자켓을 맑게 보여 주고, 트랙 그룹(메타·에러·시크바·컨트롤)은 카드 안쪽
+  // 반투명 프로스트 유리판(.player-glass-panel)에 담는다.
   // 자켓이 없거나 영상 재생 중(usingVideo)이면 기존 유리 카드 + 정사각 액자 레이아웃 그대로.
   const hasJacketBg = !!(track && track.jacketSrc && !usingVideo);
 
@@ -49,7 +51,6 @@ export function PlayerCard({ player, t, onCycleRepeat, onCycleRate }: PlayerCard
             alt={t('jacketAlt', { title: track.title })}
             draggable={false}
           />
-          <div className="player-bg-scrim" aria-hidden="true" />
         </>
       ) : null}
       <div className={`jacket-stage${hasJacketBg ? ' is-bg-mode' : ''}`} data-playing={isPlaying ? 'true' : 'false'}>
@@ -79,122 +80,124 @@ export function PlayerCard({ player, t, onCycleRepeat, onCycleRate }: PlayerCard
         ) : null}
       </div>
 
-      <div className="track-meta">
-        <div className="track-meta-text">
-          <div className="now-playing-row">
-            <span className="eq" data-on={isPlaying ? 'true' : 'false'} aria-hidden="true">
-              <i />
-              <i />
-              <i />
-              <i />
-            </span>
-            <span className="now-playing-label">{t('nowPlaying')}</span>
-            {track?.source === 'sample' && <span className="sample-chip">{t('sampleBadge')}</span>}
+      <div className={`player-track-group${hasJacketBg ? ' player-glass-panel' : ''}`} data-testid="player-track-group">
+        <div className="track-meta">
+          <div className="track-meta-text">
+            <div className="now-playing-row">
+              <span className="eq" data-on={isPlaying ? 'true' : 'false'} aria-hidden="true">
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
+              <span className="now-playing-label">{t('nowPlaying')}</span>
+              {track?.source === 'sample' && <span className="sample-chip">{t('sampleBadge')}</span>}
+            </div>
+            <h1 className="track-title" data-testid="track-title">
+              {track?.title ?? t('appName')}
+            </h1>
+            {sub && (
+              <p className="track-sub" data-testid="track-sub">
+                {sub}
+              </p>
+            )}
           </div>
-          <h1 className="track-title" data-testid="track-title">
-            {track?.title ?? t('appName')}
-          </h1>
-          {sub && (
-            <p className="track-sub" data-testid="track-sub">
-              {sub}
-            </p>
-          )}
         </div>
-      </div>
 
-      {errorKey && (
-        <p className="player-error" role="alert" data-testid="player-error">
-          {t(errorKey)}
-        </p>
-      )}
+        {errorKey && (
+          <p className="player-error" role="alert" data-testid="player-error">
+            {t(errorKey)}
+          </p>
+        )}
 
-      <div className="progress-row">
-        <span className="time-label" data-testid="time-current">
-          {formatTime(currentTime)}
-        </span>
-        <input
-          type="range"
-          className="seek"
-          data-testid="seek"
-          min={0}
-          max={duration > 0 ? duration : 1}
-          step={0.1}
-          value={Math.min(currentTime, duration > 0 ? duration : 1)}
-          onChange={(e) => player.seek(Number(e.target.value))}
-          aria-label={t('seekAria')}
-          aria-valuetext={`${formatTime(currentTime)} / ${formatTime(duration)}`}
-          style={{ ['--pct' as string]: `${pct}%` }}
-        />
-        <span className="time-label" data-testid="time-duration">
-          {formatTime(duration)}
-        </span>
-      </div>
-
-      <div className="controls">
-        <button
-          type="button"
-          className={`ctrl ctrl-mini${repeat !== 'off' ? ' is-on' : ''}`}
-          data-testid="repeat-btn"
-          data-mode={repeat}
-          aria-label={`${t('repeatAria')}: ${repeatText}`}
-          title={`${t('repeatAria')}: ${repeatText}`}
-          onClick={onCycleRepeat}
-        >
-          <span className="ctrl-icon-wrap">
-            <Icon name="repeat" size={19} />
-            {repeat === 'one' && (
-              <span className="rep-badge" data-fs-lock aria-hidden="true">
-                1
-              </span>
-            )}
-            {repeat === 'all' && (
-              <span className="rep-badge" data-fs-lock aria-hidden="true">
-                ∞
-              </span>
-            )}
+        <div className="progress-row">
+          <span className="time-label" data-testid="time-current">
+            {formatTime(currentTime)}
           </span>
-          <span className="ctrl-caption" data-fs-lock>
-            {t(repeatShortKey(repeat))}
+          <input
+            type="range"
+            className="seek"
+            data-testid="seek"
+            min={0}
+            max={duration > 0 ? duration : 1}
+            step={0.1}
+            value={Math.min(currentTime, duration > 0 ? duration : 1)}
+            onChange={(e) => player.seek(Number(e.target.value))}
+            aria-label={t('seekAria')}
+            aria-valuetext={`${formatTime(currentTime)} / ${formatTime(duration)}`}
+            style={{ ['--pct' as string]: `${pct}%` }}
+          />
+          <span className="time-label" data-testid="time-duration">
+            {formatTime(duration)}
           </span>
-        </button>
+        </div>
 
-        <button type="button" className="ctrl ctrl-nav" data-testid="prev-btn" aria-label={t('prevAria')} title={t('prevAria')} onClick={player.prev}>
-          <Icon name="prev" size={22} />
-        </button>
+        <div className="controls">
+          <button
+            type="button"
+            className={`ctrl ctrl-mini${repeat !== 'off' ? ' is-on' : ''}`}
+            data-testid="repeat-btn"
+            data-mode={repeat}
+            aria-label={`${t('repeatAria')}: ${repeatText}`}
+            title={`${t('repeatAria')}: ${repeatText}`}
+            onClick={onCycleRepeat}
+          >
+            <span className="ctrl-icon-wrap">
+              <Icon name="repeat" size={19} />
+              {repeat === 'one' && (
+                <span className="rep-badge" data-fs-lock aria-hidden="true">
+                  1
+                </span>
+              )}
+              {repeat === 'all' && (
+                <span className="rep-badge" data-fs-lock aria-hidden="true">
+                  ∞
+                </span>
+              )}
+            </span>
+            <span className="ctrl-caption" data-fs-lock>
+              {t(repeatShortKey(repeat))}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          className="ctrl play-btn"
-          data-testid="play-btn"
-          data-playing={isPlaying ? 'true' : 'false'}
-          aria-label={isPlaying ? t('pauseAria') : t('playAria')}
-          aria-pressed={isPlaying}
-          title={isPlaying ? t('pauseAria') : t('playAria')}
-          onClick={player.togglePlay}
-        >
-          <Icon name={isPlaying ? 'pause' : 'play'} size={30} />
-        </button>
+          <button type="button" className="ctrl ctrl-nav" data-testid="prev-btn" aria-label={t('prevAria')} title={t('prevAria')} onClick={player.prev}>
+            <Icon name="prev" size={22} />
+          </button>
 
-        <button type="button" className="ctrl ctrl-nav" data-testid="next-btn" aria-label={t('nextAria')} title={t('nextAria')} onClick={player.next}>
-          <Icon name="next" size={22} />
-        </button>
+          <button
+            type="button"
+            className="ctrl play-btn"
+            data-testid="play-btn"
+            data-playing={isPlaying ? 'true' : 'false'}
+            aria-label={isPlaying ? t('pauseAria') : t('playAria')}
+            aria-pressed={isPlaying}
+            title={isPlaying ? t('pauseAria') : t('playAria')}
+            onClick={player.togglePlay}
+          >
+            <Icon name={isPlaying ? 'pause' : 'play'} size={30} />
+          </button>
 
-        <button
-          type="button"
-          className={`ctrl ctrl-mini${rate !== 1 ? ' is-on' : ''}`}
-          data-testid="speed-btn"
-          data-rate={rate}
-          aria-label={`${t('speedAria')} ${rate}×`}
-          title={`${t('speedAria')} ${rate}×`}
-          onClick={onCycleRate}
-        >
-          <span className="speed-value" data-fs-lock>
-            {rate}×
-          </span>
-          <span className="ctrl-caption" data-fs-lock>
-            {t('speedShort')}
-          </span>
-        </button>
+          <button type="button" className="ctrl ctrl-nav" data-testid="next-btn" aria-label={t('nextAria')} title={t('nextAria')} onClick={player.next}>
+            <Icon name="next" size={22} />
+          </button>
+
+          <button
+            type="button"
+            className={`ctrl ctrl-mini${rate !== 1 ? ' is-on' : ''}`}
+            data-testid="speed-btn"
+            data-rate={rate}
+            aria-label={`${t('speedAria')} ${rate}×`}
+            title={`${t('speedAria')} ${rate}×`}
+            onClick={onCycleRate}
+          >
+            <span className="speed-value" data-fs-lock>
+              {rate}×
+            </span>
+            <span className="ctrl-caption" data-fs-lock>
+              {t('speedShort')}
+            </span>
+          </button>
+        </div>
       </div>
     </section>
   );
