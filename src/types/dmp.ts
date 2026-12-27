@@ -20,10 +20,23 @@ export interface ParsedLrc {
 }
 
 export type TrackSource = 'sample' | 'firestore';
+/** 공개 범위 — HQ PR #52 Firestore 규칙 정본(기본 `private`) */
+export type TrackVisibility = 'public' | 'private';
+/** 미디어 종류 — HQ 규칙 필수 필드 */
+export type MediaType = 'audio' | 'video';
+
+/** 업로드한 Storage 객체 경로 — 비공개 트랙(작성자 본인)의 인증된 재생·표시에 쓴다 */
+export interface TrackStoragePaths {
+  media?: string;
+  jacket?: string;
+  lrc?: string;
+}
 
 /** 트랙 한 곡 — Firestore `tracks` 문서 또는 로컬 샘플에서 동일한 모양으로 만든다 */
 export interface Track {
   id: string;
+  /** Firestore `tracks/{docId}` 의 문서 ID (firestore 트랙에만 존재) */
+  docId?: string;
   title: string;
   artist: string;
   album?: string;
@@ -31,7 +44,7 @@ export interface Track {
   audioSrc: string;
   /** 정사각형 자켓 이미지 URL */
   jacketSrc: string;
-  /** MP4 영상 URL — 있으면 자켓 ↔ 영상 전환 버튼이 보인다 */
+  /** MP4/WebM 영상 URL — 있으면 자켓 ↔ 영상 전환 버튼이 보인다 */
   videoSrc?: string;
   /** LRC 원문 문자열 (있으면 lrcUrl 보다 우선) */
   lrcText?: string;
@@ -42,9 +55,32 @@ export interface Track {
   /** 트랙 출처 (로컬 샘플 폴백 / Firestore) */
   source: TrackSource;
   createdAt?: number;
+  /** Firestore `tracks/{docId}.authorUid` — 원곡 작성자 uid */
+  authorUid?: string;
+  /** Firestore `tracks/{docId}.visibility` — `public` | `private` (샘플은 공개 취급) */
+  visibility?: TrackVisibility;
+  /** Firestore `tracks/{docId}.mediaType` — `audio` | `video` (샘플은 audio) */
+  mediaType?: MediaType;
+  /** Firestore `tracks/{docId}.memo` — 원곡 작성자가 남기는 메모 (≤2,000자) */
+  memo?: string;
+  /** 업로드한 Storage 객체 경로 */
+  storagePaths?: TrackStoragePaths;
 }
 
-/** 이 기기에만 저장하는 미리보기 메모 (Step 2 에서 Firestore 로 연동) */
+/** YouTube 형 댓글 — Firestore `tracks/{trackId}/comments/{commentId}` 정확히 5필드 */
+export interface TrackComment {
+  id: string;
+  authorUid: string;
+  /** 1~30자 */
+  author: string;
+  /** 1~1,000자 */
+  body: string;
+  /** serverTimestamp 반영 전(낙관 상태)이면 null */
+  createdAt: number | null;
+  updatedAt: number | null;
+}
+
+/** 이 기기에만 저장하는 미리보기 메모 (로컬 샘플 트랙 전용) */
 export interface Memo {
   id: string;
   trackId: string;

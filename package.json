@@ -1,7 +1,7 @@
 {
   "name": "daily-music-player",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "Daily Music Player — jacket art, synced LRC lyrics, playlist music player (React 19 + Vite 6 + TypeScript 5.7)",
   "scripts": {

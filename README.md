@@ -5,15 +5,19 @@
 - 라이브: https://githubjoshuapark.github.io/DailyMusicPlayer/
 - 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR)
 
-## 기능 (Step 1-B · PR #1)
+## 기능 (Step 1-B · Step 2 · PR #2)
 
 - 🖼️ **자켓 스테이지** — 1024×1024 정사각 자켓(WebP 36 KB) · 재생 중이면 금빛 후광이 천천히 회전 · 트랙에 MP4(`videoSrc`)가 있으면 `🎬 영상 보기 ↔ 🖼️ 자켓 보기` 로 영상 영역 전환(같은 재생 위치 유지)
 - 🎵 **플레이어** — 재생/일시정지 · 이전/다음 · 진행 시크바(현재/전체 시간) · 반복 모드(`반복 끔 → 한 곡 반복 → 전체 반복`) · 재생 속도(`0.8× → 1× → 1.25×`)
 - 🎤 **싱크 가사(.lrc)** — 실시간 하이라이트 · 현재 줄 자동 스크롤 · 가사 줄을 누르면 그 시점으로 점프
 - 📃 **플레이리스트 시트** — 트랙 목록 · 검색 미리보기(제목·가수·앨범) · 재생 중 표시 · 길이
-- 📝 **메모 · 댓글 탭** — Step 2 연동 안내 + 이 기기에만 저장하는 미리보기 메모(새로고침 유지 · 삭제)
-- 👤 **로그인 준비(Firebase `joshua-24f46`)** — Google 계정 · 이메일/비밀번호(인증 메일) · 비밀번호 재설정 · 로그아웃 · 세션 복원
-- 🗂️ **Firestore `tracks` 조회 준비** — 규칙 배포 전에는 로컬 샘플 트랙으로 완벽 폴백
+- 📚 **플레이리스트 조회** — 검색(제목 · 가수 · 메모) + 필터 칩 `전체 / 공개 / 내 곡 / 오디오 / 비디오` · 공개 범위 🌐/🔒 칩 · 영상 🎬 칩
+- ⬆️ **음악 올리기(`＋ 올리기`)** — 로그인 전용(비로그인 클릭 시 로그인 안내) · 제목 · 아티스트 · 메모 · 공개 범위(기본 🔒 나만보기) · MP3/M4A/MP4/WebM(≤20MB) · 자켓(≤2MB) · `.lrc`(≤64KB) · 단계별 진행(미디어/자켓/가사/곡 정보) → Storage 업로드 세션 PUT → Firestore `tracks` 저장 → 목록 즉시 반영 · 자동 선택
+- 🔁 **내 곡 관리** — 🌐 공개 ↔ 🔒 비공개 전환(Storage 메타데이터 + 문서 동기화) · 삭제(확인 다이얼로그 → 문서 + Storage 미디어 정리)
+- 📝 **메모** — 원곡 작성자는 Firestore `tracks/{id}.memo` 저장·수정(≤2,000자) · 샘플 트랙은 기존 로컬 메모 그대로
+- 💬 **YouTube형 댓글** — 공개 트랙 최신 20건 + `더 보기` 페이지네이션 · 작성(1~1,000자) · 본인 수정/삭제 · 원곡 작성자 타인 댓글 삭제 · 비공개/샘플 트랙 안내
+- 👤 **로그인(Firebase `joshua-24f46`)** — Google 계정 · 이메일/비밀번호(인증 메일) · 비밀번호 재설정 · 로그아웃 · 세션 복원
+- 🗂️ **Firestore `tracks` 조회** — 공개 트랙 + 로그인 사용자의 내 곡(비공개 포함) · 규칙 오류/오프라인이면 로컬 샘플 트랙으로 완벽 폴백
 - 👓 **노안 배려 & 감각** — 글자 크기 4단계(기본 +2px) · 손글씨체 6종 + 기본 정자체(손글씨는 앱 전체 Bold 700) · 라이트/다크 · 유리(glass) 카드 · 390×844 모바일 우선 · 가로 넘침 0px
 - 🌐 **UI i18n** — `data/daily-music-player_i18n.json` (`ko / en / ja`)
 - 📲 **PWA** — `public/sw.js`(캐시 이름 빌드 시 `dmp-YYYYMMDD-HHmmss-shortSha` 자동 주입) · manifest · 아이콘
@@ -39,9 +43,11 @@ npm run preview    # dist 미리보기
 - `dev` 푸시 / `main` 대상 PR → `.github/workflows/ci-vite.yml` (typecheck + build + dist/SW 검증)
 - GitHub Pages Source: **GitHub Actions** 활성화 완료(2026-12-27).
 
-## Firebase 트랙 문서 약속 (Step 2 업로드)
+## Firebase 백엔드 문서 약속 (HQ PR #52 규칙 정본)
 
-`tracks/{docId}` — `title` · `artist` · `album?` · `audioUrl`(필수) · `jacketUrl?` · `videoUrl?` · `lrc?` | `lrcUrl?` · `durationSec?` · `isPublished?` · `createdAt?`
+- `tracks/{trackId}` 필수: `authorUid` · `title`(1~120자) · `visibility`(`public|private`) · `mediaType`(`audio|video`) · `createdAt`(`serverTimestamp()`) / 선택: `memo`(≤2,000자) · `durationSec` · `artist` · `album` · `audioUrl` · `videoUrl` · `jacketUrl` · `lrc` · `lrcUrl` · `storagePaths`
+- `tracks/{trackId}/comments/{commentId}` 정확히 5필드: `authorUid` · `author`(1~30자) · `body`(1~1,000자) · `createdAt` · `updatedAt`
+- Callable(`asia-northeast3`): `createTrackUploadUrl` · `updateTrackVisibility` · `deleteTrackMedia` (+ 트리거 `onTrackDeleted`) · Storage `music/{uid}/{trackId}/{fileName}`
 
 ## 문서
 

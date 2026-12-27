@@ -1,20 +1,25 @@
 /**
  * Daily Music Player — Firebase `joshua-24f46` 연동 (공용 공개 웹 클라이언트 설정 · 비밀값 없음)
  *
- *  Step 1-B 범위
+ *  범위 (Step 1-B + Step 2 · HQ PR #52)
  *   - Auth : Google 로그인(팝업 → 차단·미지원 시 리디렉트 폴백 · 즉시 로그인 완료) ·
  *            이메일/비밀번호 가입(인증 메일 발송 후 로그아웃) · 로그인(인증 완료 계정만) ·
  *            인증 메일 재전송 · 비밀번호 재설정 메일 · 로그아웃 · 세션 복원(onAuthStateChanged)
- *   - Firestore `tracks` 조회 준비 : `fetchTracksFromFirestore()` — 규칙 배포 전이거나 네트워크가 없으면
- *            조용히 실패하고 App 은 로컬 샘플 트랙으로 완벽 폴백한다(콘솔 에러 없음).
- *   - 업로드 · 메모 · 댓글 쓰기는 Step 2 에서 연동한다.
+ *   - Firestore `tracks` 조회 : `fetchTracksFromFirestore(uid)` — HQ 규칙 정본과 일치하는 문서만 읽는다.
+ *      · 공개 쿼리   `visibility == 'public'` + `orderBy('createdAt','desc')` (복합 인덱스 1)
+ *      · 내 곡 쿼리  `authorUid == uid` + `orderBy('createdAt','desc')` (복합 인덱스 2 · 로그인 시)
+ *      · 규칙 오류·오프라인·타임아웃이면 조용히 실패하고 App 이 로컬 샘플 트랙으로 폴백한다(콘솔 에러 없음).
+ *   - 업로드 세션 · 공개 범위 · 삭제 Callable(Cloud Functions `asia-northeast3`) 과 Storage 는 `trackStore.ts` 가 호출한다.
  *
  *  SDK 는 `firebase` npm 패키지를 동적 import 하므로 첫 화면 번들에 포함되지 않는다(로그인/트랙 조회 시점에만 로드).
  */
 
+import type { FirebaseApp } from 'firebase/app';
 import type { Auth, AuthProvider, User, UserCredential } from 'firebase/auth';
-import type { Firestore } from 'firebase/firestore';
-import type { AuthActionResult, AuthSnapshot, AuthUser, Track } from '../types/dmp';
+import type { Firestore, QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
+import type { Functions } from 'firebase/functions';
+import type { FirebaseStorage } from 'firebase/storage';
+import type { AuthActionResult, AuthSnapshot, AuthUser, MediaType, Track, TrackStoragePaths, TrackVisibility } from '../types/dmp';
 
 export const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyDdO7K7GsU9Z9BIJSgePHC6cvtFaqonKEs',
@@ -27,30 +32,57 @@ export const FIREBASE_CONFIG = {
 
 export const TRACKS_COLLECTION = 'tracks';
 export const FIRESTORE_TIMEOUT_MS = 3500;
+/** Cloud Functions 리전 — HQ PR #52 `asia-northeast3` */
+export const FUNCTIONS_REGION = 'asia-northeast3';
+/** 한 번에 읽는 트랙 최대 수 */
+export const TRACKS_QUERY_LIMIT = 100;
 
+type AppModule = typeof import('firebase/app');
 type AuthModule = typeof import('firebase/auth');
 type FsModule = typeof import('firebase/firestore');
+type FnModule = typeof import('firebase/functions');
+type StsModule = typeof import('firebase/storage');
 
-interface FirebaseCtx {
+export interface FirebaseCtx {
+  appMod: AppModule;
   authMod: AuthModule;
   fsMod: FsModule;
+  fnMod: FnModule;
+  stsMod: StsModule;
+  app: FirebaseApp;
   auth: Auth;
   db: Firestore;
+  functions: Functions;
+  storage: FirebaseStorage;
 }
 
 let ctxPromise: Promise<FirebaseCtx> | null = null;
 let ctx: FirebaseCtx | null = null;
 
-async function getCtx(): Promise<FirebaseCtx> {
+/** Firebase SDK 묶음(동적 import) — Auth · Firestore · Functions(`asia-northeast3`) · Storage */
+export async function getFirebase(): Promise<FirebaseCtx> {
   if (ctxPromise) return ctxPromise;
   ctxPromise = (async () => {
-    const [appMod, authMod, fsMod] = await Promise.all([
+    const [appMod, authMod, fsMod, fnMod, stsMod] = await Promise.all([
       import('firebase/app'),
       import('firebase/auth'),
       import('firebase/firestore'),
+      import('firebase/functions'),
+      import('firebase/storage'),
     ]);
     const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp({ ...FIREBASE_CONFIG });
-    const c: FirebaseCtx = { authMod, fsMod, auth: authMod.getAuth(app), db: fsMod.getFirestore(app) };
+    const c: FirebaseCtx = {
+      appMod,
+      authMod,
+      fsMod,
+      fnMod,
+      stsMod,
+      app,
+      auth: authMod.getAuth(app),
+      db: fsMod.getFirestore(app),
+      functions: fnMod.getFunctions(app, FUNCTIONS_REGION),
+      storage: stsMod.getStorage(app),
+    };
     ctx = c;
     return c;
   })().catch((e) => {
@@ -59,6 +91,9 @@ async function getCtx(): Promise<FirebaseCtx> {
   });
   return ctxPromise;
 }
+
+/** 내부 Auth 흐름용 별칭 */
+const getCtx = getFirebase;
 
 /* ------------------------------------------------------------------ *
  * 오류 유틸
@@ -421,7 +456,7 @@ export function signOutUser(): Promise<AuthActionResult> {
 }
 
 /* ------------------------------------------------------------------ *
- * Firestore `tracks` 조회 (Step 1: 읽기 준비 · 실패 시 로컬 샘플 폴백)
+ * Firestore `tracks` 조회 (HQ PR #52 규칙 정본 · 실패 시 로컬 샘플 폴백)
  * ------------------------------------------------------------------ */
 
 export interface TracksFetchResult {
@@ -455,41 +490,109 @@ function millis(v: unknown): number | undefined {
   return undefined;
 }
 
+/** `storagePaths` 문서 필드 → 검증된 경로 묶음 (없으면 undefined) */
+export function normalizeStoragePaths(v: unknown): TrackStoragePaths | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const out: TrackStoragePaths = {};
+  if (str(o.media)) out.media = str(o.media);
+  if (str(o.jacket)) out.jacket = str(o.jacket);
+  if (str(o.lrc)) out.lrc = str(o.lrc);
+  return out.media || out.jacket || out.lrc ? out : undefined;
+}
+
+/** Storage 객체 경로 → 토큰 없는 공개 다운로드 주소(Storage 보안 규칙을 그대로 따른다) */
+export function firebaseStorageUrl(path: string): string {
+  if (!path) return '';
+  return (
+    'https://firebasestorage.googleapis.com/v0/b/' +
+    FIREBASE_CONFIG.storageBucket +
+    '/o/' +
+    encodeURIComponent(path) +
+    '?alt=media'
+  );
+}
+
 /**
- * Firestore `tracks/{docId}` 문서 → Track.
- * 문서 필드(약속): title · artist · album? · audioUrl(필수) · jacketUrl? · videoUrl? ·
- *                  lrc?(문자열) | lrcUrl? · durationSec? · isPublished?(기본 true) · createdAt?
+ * Firestore `tracks/{docId}` 문서 → Track (HQ PR #52 규칙 정본).
+ * 필수: authorUid · title(1~120) · visibility('public'|'private') · mediaType('audio'|'video') · createdAt
+ * 선택: memo(≤2,000) · durationSec(0~86400) · artist · album · audioUrl · videoUrl · jacketUrl · lrc · lrcUrl · storagePaths
+ * 규칙 정본과 다른 문서(visibility 없음 · 미디어 URL/경로 없음)는 Track 으로 만들지 않는다.
  */
 export function docToTrack(id: string, d: Record<string, unknown>): Track | null {
-  if (d.isPublished === false) return null;
-  const audioSrc = str(d.audioUrl) || str(d.mp3Url) || str(d.audioSrc);
-  if (!audioSrc) return null;
+  const visibilityRaw = d.visibility;
+  if (visibilityRaw !== 'public' && visibilityRaw !== 'private') return null;
+  const visibility: TrackVisibility = visibilityRaw;
+  const mediaType: MediaType = d.mediaType === 'video' ? 'video' : 'audio';
+  const audioUrl = str(d.audioUrl);
+  const videoUrl = str(d.videoUrl);
+  const storagePaths = normalizeStoragePaths(d.storagePaths);
+  const hasMedia = !!(audioUrl || videoUrl || storagePaths?.media);
+  if (!hasMedia) return null;
+
+  // 영상 트랙도 자켓 모드에서 <audio> 로 이어 들을 수 있게 같은 주소를 audioSrc 로도 쓴다.
+  const primary = mediaType === 'video' ? videoUrl || audioUrl : audioUrl || videoUrl;
+  const lrcText = str(d.lrc) || undefined;
   return {
     id: `fs-${id}`,
-    title: str(d.title) || 'Untitled',
+    docId: id,
+    title: str(d.title).slice(0, 120) || 'Untitled',
     artist: str(d.artist),
     album: str(d.album) || undefined,
-    audioSrc,
-    jacketSrc: str(d.jacketUrl) || str(d.jacketSrc) || str(d.coverUrl),
-    videoSrc: str(d.videoUrl) || str(d.mp4Url) || undefined,
-    lrcText: str(d.lrc) || str(d.lrcText) || undefined,
-    lrcUrl: str(d.lrcUrl) || undefined,
-    durationSec: num(d.durationSec) ?? num(d.duration),
+    audioSrc: primary,
+    jacketSrc: str(d.jacketUrl),
+    videoSrc: mediaType === 'video' ? videoUrl || undefined : videoUrl || undefined,
+    lrcText,
+    lrcUrl: lrcText ? undefined : str(d.lrcUrl) || undefined,
+    durationSec: num(d.durationSec),
     source: 'firestore',
     createdAt: millis(d.createdAt),
+    authorUid: str(d.authorUid) || undefined,
+    visibility,
+    mediaType,
+    memo: str(d.memo) || undefined,
+    storagePaths,
   };
 }
 
-export async function fetchTracksFromFirestore(timeoutMs = FIRESTORE_TIMEOUT_MS): Promise<TracksFetchResult> {
+function collectDocs(docs: QueryDocumentSnapshot<DocumentData>[], out: Map<string, Track>): void {
+  for (const docSnap of docs) {
+    const track = docToTrack(docSnap.id, docSnap.data() as Record<string, unknown>);
+    if (track) out.set(docSnap.id, track);
+  }
+}
+
+/**
+ * Firestore `tracks` 조회 — HQ PR #52 복합 인덱스 2종을 그대로 쓴다.
+ *  · 공개 : where('visibility','==','public') + orderBy('createdAt','desc')   (인덱스 1)
+ *  · 내 곡 : where('authorUid','==',uid)  + orderBy('createdAt','desc')       (인덱스 2 · 로그인 시)
+ * 규칙 오류 · 오프라인 · 타임아웃이면 status != 'ok' 로 조용히 돌려주고 App 이 샘플 트랙으로 폴백한다.
+ */
+export async function fetchTracksFromFirestore(uid: string | null = null, timeoutMs = FIRESTORE_TIMEOUT_MS): Promise<TracksFetchResult> {
   let timer: number | undefined;
   const work = (async (): Promise<Track[]> => {
     const c = await getCtx();
-    const snap = await c.fsMod.getDocs(c.fsMod.collection(c.db, TRACKS_COLLECTION));
-    const tracks: Track[] = [];
-    snap.forEach((docSnap) => {
-      const t = docToTrack(docSnap.id, docSnap.data() as Record<string, unknown>);
-      if (t) tracks.push(t);
-    });
+    const F = c.fsMod;
+    const merged = new Map<string, Track>();
+    const publicQuery = F.query(
+      F.collection(c.db, TRACKS_COLLECTION),
+      F.where('visibility', '==', 'public'),
+      F.orderBy('createdAt', 'desc'),
+      F.limit(TRACKS_QUERY_LIMIT)
+    );
+    const publicSnap = await F.getDocs(publicQuery);
+    collectDocs(publicSnap.docs, merged);
+    if (uid) {
+      const ownQuery = F.query(
+        F.collection(c.db, TRACKS_COLLECTION),
+        F.where('authorUid', '==', uid),
+        F.orderBy('createdAt', 'desc'),
+        F.limit(TRACKS_QUERY_LIMIT)
+      );
+      const ownSnap = await F.getDocs(ownQuery);
+      collectDocs(ownSnap.docs, merged);
+    }
+    const tracks = Array.from(merged.values());
     tracks.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
     return tracks;
   })();
