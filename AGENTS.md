@@ -140,7 +140,7 @@
 
 - `src/lib/samples.ts` `SAMPLE_TRACKS` 가 `${import.meta.env.BASE_URL}samples/...` 경로로 참조. **첫 실행 즉시 재생 가능한 기본 트랙**이며, Firestore `tracks` 가 비어 있거나 읽을 수 없으면 언제나 이 트랙으로 폴백한다.
 - Service Worker `CORE_ASSETS` 에는 샘플 MP3 를 넣지 않는다(용량) — 필요할 때 Cache-First 로 캐시. `Range` 요청은 SW 바이패스.
-- 앱 아이콘(`public/icon-512.png` · `icon-192.png` · `apple-touch-icon.png` · `favicon-32.png`)은 자켓 이미지를 리사이즈해 만들었다.
+- 앱 아이콘(`public/icon-512.png` · `icon-192.png` · `apple-touch-icon.png` · `favicon-32.png`)은 피치 헤드폰 턴테이블 요정 아이콘(`downloads/dmp-icon-option-1.png`, 1024×1024 RGB)을 Pillow LANCZOS 로 리사이즈해 2026-12-27 PR #2 에서 교체했다(이전 아이콘은 자켓 크롭). `og:image`·`twitter:image` 도 `icon-512.png` 를 가리킨다.
 
 ---
 
