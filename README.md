@@ -20,7 +20,7 @@
 - 🗂️ **Firestore `tracks` 조회** — 공개 트랙 + 로그인 사용자의 내 곡(비공개 포함) · 규칙 오류/오프라인이면 로컬 샘플 트랙으로 완벽 폴백
 - 👓 **노안 배려 & 감각** — 글자 크기 4단계(기본 +2px) · 손글씨체 6종 + 기본 정자체(손글씨는 앱 전체 Bold 700) · 라이트/다크 · 유리(glass) 카드 · 390×844 모바일 우선 · 가로 넘침 0px
 - 🌐 **UI i18n** — `data/daily-music-player_i18n.json` (`ko / en / ja`)
-- 📲 **PWA** — `public/sw.js`(캐시 이름 빌드 시 `dmp-YYYYMMDD-HHmmss-shortSha` 자동 주입) · manifest · 아이콘
+- 📲 **PWA** — `public/sw.js`(캐시 이름 빌드 시 `dmp-YYYYMMDD-HHmmss-shortSha` 자동 주입) · manifest · 아이콘(피치 헤드폰 턴테이블 요정 — `apple-touch-icon.png` 180 · `icon-192.png` · `icon-512.png` · `favicon-32.png`)
 
 ### 첫 실행 샘플 트랙
 
