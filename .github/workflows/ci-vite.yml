@@ -1,0 +1,63 @@
+name: CI · Vite + React + TS
+
+# dev 푸시와 main 대상 PR마다 타입체크(tsc --noEmit)와 Vite 프로덕션 빌드를 실제로 검증한다.
+# package-lock.json 을 커밋해 두었으므로 npm ci 로 설치한다.
+# 이 워크플로우는 검증만 한다 — 배포는 .github/workflows/deploy-pages.yml 이 맡는다.
+# SW 캐시 버전은 빌드 시 자동 주입된다 — vite.config.ts 의 sw-cache-version 플러그인이
+# dist/sw.js 의 CACHE_NAME 을 dmp-YYYYMMDD-HHmmss-shortSha 로 치환한다(수동 범프 불필요).
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-vite-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: typecheck + vite build (Node 22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies (npm ci)
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck (tsc --noEmit)
+        run: npm run typecheck
+
+      - name: Build (vite build)
+        run: npm run build
+
+      - name: Verify dist output
+        run: |
+          test -d dist
+          test -f dist/index.html
+          test -f dist/sw.js
+          test -f dist/manifest.webmanifest
+          test -f dist/data/daily-music-player_i18n.json
+          test -f dist/samples/audio/john5-24-v4.mp3
+          test -f dist/samples/jackets/john5-24-v4.webp
+          test -f dist/samples/lyrics/john5-24-v4.lrc
+          node -e "const j=require('./dist/data/daily-music-player_i18n.json'); for (const l of ['ko','en','ja']) { if (!j.strings || !j.strings[l] || Object.keys(j.strings[l]).length < 50) { console.error('i18n missing', l); process.exit(1); } } console.log('i18n OK', j.version, Object.keys(j.strings.ko).length, 'keys x', j.langs.join('/'));"
+          ls -la dist dist/assets
+
+      - name: Verify Service Worker cache version (auto-injected)
+        run: |
+          grep -Eq "const CACHE_NAME = 'dmp-[0-9]{8}-[0-9]{6}-[0-9A-Za-z._-]+';" dist/sw.js
+          ! grep -q "const CACHE_NAME = 'dmp-dev';" dist/sw.js
+          grep -n "const CACHE_NAME" dist/sw.js | head -1
