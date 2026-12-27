@@ -1,0 +1,21 @@
+{
+  "name": "Daily Music Player — Jacket & Synced Lyrics",
+  "short_name": "Daily Music",
+  "description": "자켓 이미지와 실시간 싱크 가사로 듣는 데일리 뮤직 플레이어.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f7f1e5",
+  "theme_color": "#b96f12",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

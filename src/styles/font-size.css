@@ -1,0 +1,32 @@
+/* PickleFontSize — 공통 HUD 4단계 글자 크기 토글의 배지(0 / +2 / +4 / +6 px · 기본 +2px)
+ * 동작(localStorage `dmp:font-size-step` · `--fs-delta` · 자동 스케일링)은 `src/hooks/useFontSize.ts` 가 맡는다.
+ */
+
+.pkl-fs-badge {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  transform: translate3d(-50%, 10px, 0);
+  background: var(--ink);
+  color: var(--surface-solid);
+  font-size: 12px !important;
+  font-weight: 800;
+  padding: 7px 14px;
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2000;
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  white-space: nowrap;
+}
+.pkl-fs-badge.show {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pkl-fs-badge {
+    transition-duration: 0.01ms;
+  }
+}

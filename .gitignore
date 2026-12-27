@@ -1,0 +1,15 @@
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+
+# Local LLM response logs — not committed
+/doc_fr_llm/
+
+# Node / Vite build artifacts — regenerable, not committed.
+node_modules/
+dist/
+.vite/
+
+# Python cache / OS files
+__pycache__/
+*.pyc
+.DS_Store

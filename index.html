@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Daily Music Player — 자켓 · 싱크 가사 뮤직 플레이어</title>
+    <meta name="description" content="자켓 이미지와 실시간 싱크 가사로 듣는 데일리 뮤직 플레이어. 오늘의 찬양 한 곡을 가사 따라 바로 재생해요." />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7f1e5" />
+    <meta name="robots" content="noindex" />
+
+    <!-- OpenGraph & Twitter Card -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Daily Music Player — 자켓 · 싱크 가사 뮤직 플레이어" />
+    <meta property="og:description" content="자켓 이미지와 실시간 싱크 가사로 듣는 데일리 뮤직 플레이어. 오늘의 찬양 한 곡을 가사 따라 바로 재생해요." />
+    <meta property="og:image" content="https://githubjoshuapark.github.io/DailyMusicPlayer/samples/jackets/john5-24-v4.webp" />
+    <meta property="og:url" content="https://githubjoshuapark.github.io/DailyMusicPlayer/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Daily Music Player — 자켓 · 싱크 가사 뮤직 플레이어" />
+    <meta name="twitter:description" content="자켓 이미지와 실시간 싱크 가사로 듣는 데일리 뮤직 플레이어. 오늘의 찬양 한 곡을 가사 따라 바로 재생해요." />
+    <meta name="twitter:image" content="https://githubjoshuapark.github.io/DailyMusicPlayer/samples/jackets/john5-24-v4.webp" />
+
+    <!-- PWA -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Daily Music" />
+
+    <!-- 첫 페인트 전 테마 적용 (daily-music-player:theme) -->
+    <script>
+      try {
+        var dmpTheme = localStorage.getItem('daily-music-player:theme');
+        if (dmpTheme !== 'dark' && dmpTheme !== 'light') {
+          dmpTheme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', dmpTheme);
+      } catch (_e) {}
+    </script>
+
+    <!-- 본문 글꼴 (Noto Sans KR / Plus Jakarta Sans · 손글씨 웹폰트는 useFontSelect 훅이 런타임에 주입) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
