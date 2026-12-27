@@ -2,7 +2,8 @@
  * trackStore — 《Daily Music Player》 Step 2 (HQ PR #52 백엔드 계약)
  *
  *  · 업로드   : Callable `createTrackUploadUrl`({ trackId, fileName, contentType, sizeBytes, visibility })
- *               → 반환된 resumable 세션 `uploadUrl` 로 클라이언트가 1회 `PUT` (미디어 · 자켓 · .lrc 각각)
+ *               → 반환된 resumable 세션 `uploadUrl` 로 클라이언트가 1회 `PUT` (미디어 · 자켓 · 가사 각각)
+ *                 가사는 `.lrc` · `.txt` 모두 허용하고 Storage 에는 기존대로 `lyrics.lrc`(`text/plain`) 로 올린다(HQ 규칙 호환).
  *               → Firestore `tracks/{trackId}` `setDoc` (authorUid · title · visibility · mediaType · createdAt 필수)
  *  · 공개 범위 : Callable `updateTrackVisibility` (Storage customMetadata.visibility 동기화) + `updateDoc`
  *  · 삭제     : `deleteDoc` + Callable `deleteTrackMedia` (`music/{uid}/{trackId}/` 정리 · `onTrackDeleted` 트리거가 안전망)
@@ -85,8 +86,11 @@ function imageKindOf(file: FileLike | null | undefined): ImageKind | null {
   return IMAGE_KINDS[extOf(file.name)] ?? null;
 }
 
+/** 가사 파일 확장자 — 싱크 `.lrc` 와 일반 텍스트 `.txt` 모두 허용(서버에는 `lyrics.lrc` · `text/plain` 로 올린다) */
+const LRC_EXTENSIONS = ['lrc', 'txt'];
+
 function isLrcFile(file: FileLike | null | undefined): boolean {
-  return !!file && extOf(file.name) === 'lrc';
+  return !!file && LRC_EXTENSIONS.includes(extOf(file.name));
 }
 
 /* ------------------------------------------------------------------ *
@@ -353,7 +357,7 @@ function readMediaDuration(file: File, mediaType: MediaType): Promise<number | u
 }
 
 /**
- * 업로드 전체 흐름 — createTrackUploadUrl → PUT → (자켓 · .lrc) → tracks/{trackId} setDoc.
+ * 업로드 전체 흐름 — createTrackUploadUrl → PUT → (자켓 · 가사 .lrc/.txt) → tracks/{trackId} setDoc.
  * 성공하면 목록에 바로 넣을 수 있는 Track(createdAt = 현재 시각) 을 돌려준다.
  */
 export async function uploadTrack(input: UploadTrackInput): Promise<UploadTrackResult> {
@@ -397,7 +401,7 @@ export async function uploadTrack(input: UploadTrackInput): Promise<UploadTrackR
     progress('jacket', 'skipped');
   }
 
-  /* 3) .lrc 가사 (선택) — 문자열도 문서에 함께 저장한다 */
+  /* 3) 가사 .lrc / .txt (선택) — 문자열도 문서에 함께 저장한다. Storage 파일명은 HQ 규칙에 맞춰 lyrics.lrc 고정 */
   let lrcText: string | undefined;
   if (lrc) {
     progress('lrc', 'working');

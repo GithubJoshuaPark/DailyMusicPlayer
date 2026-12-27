@@ -1,6 +1,6 @@
 # AGENTS.md — Daily Music Player 정본 지침서
 
-> 최종 확인: 2026-12-27 (KST · Step 2 업로드·조회·메모·YouTube형 댓글 · PR #2 · HQ PR #52 백엔드) · 대상 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR) · **React 19 + Vite 6 + TypeScript 5.7** · git 클론 `/workspace/daily-music-player-repo`
+> 최종 확인: 2026-12-27 (KST · PR #3 가사 파일 `.lrc` / `.txt` 허용 · i18n v3 · Step 2 업로드·조회·메모·YouTube형 댓글 · HQ PR #52 백엔드) · 대상 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR) · **React 19 + Vite 6 + TypeScript 5.7** · git 클론 `/workspace/daily-music-player-repo`
 > 이 문서는 이 저장소의 **사실의 정본(아키텍처 · 데이터 스키마 · localStorage 키 · 서비스 워커 · 명령)**이다.
 > 형제 프로젝트 《Daily Express》(`DailyEnglishExpress`) · 《세 줄 일기》(`ThreeLinesDiary`)와 같은 구조·규칙을 따른다.
 
@@ -28,7 +28,7 @@
 | 명령 | `npm ci` · `npm run dev` · `npm run typecheck` · `npm run build` · `npm run preview` (typecheck = `tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json`) |
 | Service Worker | `public/sw.js` → `dist/sw.js`. 캐시 이름은 빌드 시 자동 주입 — `vite.config.ts` `sw-cache-version` 플러그인이 `CACHE_NAME` 을 **`dmp-YYYYMMDD-HHmmss-shortSha`** 로 치환한다(`public/sw.js` 기본값 `dmp-dev`, 수동 범프 불필요). `src/main.tsx` 가 `${BASE_URL}sw.js` 등록. **`Range` 요청(오디오 seek)은 SW 가 가로채지 않는다** |
 | Firebase (`joshua-24f46`) | `src/lib/firebase.ts` (SDK 컨텍스트 `getFirebase()` — Auth · Firestore · Functions `asia-northeast3` · Storage 동적 import) · 공용 공개 웹 클라이언트 설정(형제 저장소와 동일 값) · `firebase` npm 패키지 ^11.9(설치 11.10.0). Auth: Google 팝업(+차단 시 리디렉트 폴백) · 이메일/비밀번호 가입(인증 메일 → 로그아웃) · 로그인(인증 완료 계정만) · 인증 메일 재전송 · 비밀번호 재설정 · 로그아웃. Firestore `tracks` 읽기(`fetchTracksFromFirestore(uid)` · 3.5초 타임아웃 · HQ PR #52 복합 인덱스 2종 그대로) — 공개 `visibility == 'public'` + `orderBy('createdAt','desc')`, 로그인 시 내 곡 `authorUid == uid` + `orderBy('createdAt','desc')` 병합. **규칙 오류·오프라인·타임아웃일 때만 조용히 로컬 샘플 트랙 폴백**(콘솔 에러 0). 쓰기(업로드 세션 · 공개 범위 · 삭제 · 메모 · 댓글)는 `src/lib/trackStore.ts` · `src/hooks/useTrackComments.ts` |
-| UI i18n | `data/daily-music-player_i18n.json` (정본 · `version` 2 · 241키 × `langs [ko,en,ja]`) → `src/hooks/useI18n.ts`: ① 빌드 번들 사본으로 첫 렌더 → ② localStorage `dmp_i18n_v1`(더 새 버전이면 우선) → ③ `${BASE_URL}data/daily-music-player_i18n.json` 백그라운드 재조회(버전 다르면 교체) |
+| UI i18n | `data/daily-music-player_i18n.json` (정본 · `version` 3 · 241키 × `langs [ko,en,ja]`) → `src/hooks/useI18n.ts`: ① 빌드 번들 사본으로 첫 렌더 → ② localStorage `dmp_i18n_v1`(더 새 버전이면 우선) → ③ `${BASE_URL}data/daily-music-player_i18n.json` 백그라운드 재조회(버전 다르면 교체) |
 | 배포 | `.github/workflows/deploy-pages.yml` — `main` 푸시/`workflow_dispatch` → `build` job(`npm ci` → `typecheck` → `vite build` → `upload-pages-artifact@v3 path: dist`) → `deploy` job(`needs: build` → `deploy-pages@v4`). `ci-vite.yml` 은 `dev` 푸시·`main` PR 에서 타입체크·빌드·dist 검증만 한다 |
 | 앱 버전 | `src/lib/appInfo.ts` `APP_VERSION = '1.1.0'` (package.json version 과 함께 올림) |
 
@@ -41,7 +41,7 @@
   - 진행 시크바(`data-testid="seek"` range) · 현재/전체 시간(`time-current` / `time-duration`, `m:ss`).
   - 컨트롤 5열: **반복**(`repeat-btn` · `data-mode="off|one|all"` · 캡션 `끔/1곡/전체` · 배지 `1`/`∞`) · **이전**(`prev-btn`) · **재생/일시정지**(`play-btn` · `data-playing`) · **다음**(`next-btn`) · **재생 속도**(`speed-btn` · `data-rate="0.8|1|1.25"` · `0.8× → 1× → 1.25×` 순환). 이전 버튼은 3초 초과 재생 중이면 처음으로, 아니면 이전 트랙.
   - `<audio data-testid="media-audio">` 는 자켓 스테이지 안(숨김)에 렌더. 미디어 이벤트(`timeupdate · seeked · loadedmetadata · durationchange · play · pause · ended · error`)는 `useMusicPlayer` 가 연결한다.
-- **싱크 가사 패널(`LyricsPanel.tsx`)**: `.lrc` 파싱(`src/lib/lrc.ts` — 메타 태그 · 다중 타임태그 · `[hh:]mm:ss.xxx`) → 현재 줄 `.is-active`(금빛 배경 + 왼쪽 액센트 바 + 1.02 확대) · 지난 줄 `is-past` · 예정 줄 `is-upcoming`. 활성 줄은 패널 중앙으로 자동 스크롤(사용자가 리스트를 직접 스크롤/터치하면 4초간 양보). 가사 줄 탭 → 그 시점으로 `seek` 점프. `data-testid="lyrics-list"`, 각 줄 `.lyric-line[data-index][data-time][data-state]`.
+- **싱크 가사 패널(`LyricsPanel.tsx`)**: `.lrc` / `.txt` 파싱(`src/lib/lrc.ts` — 메타 태그 · 다중 타임태그 · `[hh:]mm:ss.xxx`) → 현재 줄 `.is-active`(금빛 배경 + 왼쪽 액센트 바 + 1.02 확대) · 지난 줄 `is-past` · 예정 줄 `is-upcoming`. 활성 줄은 패널 중앙으로 자동 스크롤(사용자가 리스트를 직접 스크롤/터치하면 4초간 양보). 가사 줄 탭 → 그 시점으로 `seek` 점프. `data-testid="lyrics-list"`, 각 줄 `.lyric-line[data-index][data-time][data-state]`. **타임태그가 없는 일반 텍스트 `.txt` 가사**는 `parseLrc` 가 `plain: true` · 각 줄 `time: 0` 으로 폴백하고 패널이 `data-state="plain"` (`is-plain`, 싱크 없이 전체 줄 같은 밝기 · 탭 점프 없음)으로 표시한다(빈 화면 0).
 - **하단 독(`.dock`)**: `🎵 플레이리스트`(곡 수 배지 `data-testid="dock-playlist"`) · `💬 메모 · 댓글`(메모 수 배지 `data-testid="dock-memo"`). `.dock` 도 글자 크기 스케일 제외.
 - **바텀 시트(`BottomSheet.tsx` + `PlaylistTab.tsx` / `MemoTab.tsx`)**:
   - 플레이리스트 탭: 검색 입력(`playlist-search` · 제목·가수·앨범·lrcText 부분 일치 · `검색 미리보기`) · 곡 수(`playlist-count`) · 출처 칩(`playlist-source` — `로컬 샘플 트랙` / `Firestore tracks`) · 트랙 행(`track-row-{i}` — 자켓 썸네일 · 제목 · 가수·앨범 · 재생 중 칩 · 샘플 칩 · 길이). 행 탭 → 해당 트랙 재생 + 시트 닫힘. 검색 결과 없음 `playlist-empty`.
@@ -59,8 +59,8 @@
 - **업로드 시트(`UploadSheet.tsx` · `+ 올리기` = `upload-open-btn`)**: 플레이리스트 상단 `＋ 올리기` →
   - 비로그인 클릭 시 AuthModal 을 열고 토스트 `uploadLoginNeededToast` 안내(시트는 열지 않음).
   - 로그인 사용자 전용 — 제목(필수 1~120자) · 아티스트/출처(선택 ≤80자) · 메모(선택 ≤2,000자) · 공개 범위(`upload-vis-private` 🔒 나만보기 = **기본** / `upload-vis-public` 🌐 모두보기) ·
-    음악/영상(MP3·M4A·MP4·WebM ≤20MB · 필수 · `upload-media-input`) · 자켓(WebP·JPG·PNG ≤2MB · 선택 · `upload-jacket-input`) · `.lrc`(≤64KB · 선택 · `upload-lrc-input`).
-  - 파일명은 서버 검증(`^[A-Za-z0-9._-]{1,120}$`)을 통과하도록 `media.mp3|m4a|mp4|webm` · `jacket.webp|jpg|png` · `lyrics.lrc` 로 올린다(원본 파일명은 표시용).
+    음악/영상(MP3·M4A·MP4·WebM ≤20MB · 필수 · `upload-media-input`) · 자켓(WebP·JPG·PNG ≤2MB · 선택 · `upload-jacket-input`) · 가사 `.lrc` / `.txt`(≤64KB · 선택 · `upload-lrc-input` · `accept=".lrc,.txt,text/plain"`).
+  - 파일명은 서버 검증(`^[A-Za-z0-9._-]{1,120}$`)을 통과하도록 `media.mp3|m4a|mp4|webm` · `jacket.webp|jpg|png` · 가사는 원본이 `.lrc` 든 `.txt` 든 `lyrics.lrc`(`text/plain`) 로 올린다(원본 파일명은 표시용 · HQ Functions 변경 불필요).
   - 진행 상태(`upload-progress-media|jacket|lrc|doc` · `data-state=idle|working|done|skipped|failed`) → `createTrackUploadUrl`(Callable) → 세션 `uploadUrl` 로 1회 `PUT` → `tracks/{trackId}` `setDoc` → `onUploaded`.
   - 업로드 성공: 목록 맨 위 즉시 반영 · 자동 선택(자동 재생 없음 · `player.selectTrack(0, false)`) · 토스트 `uploadedToast`. 문서 생성 실패 시 `deleteTrackMedia` 로 고아 파일 정리 시도.
 - **조회(플레이리스트 시트)**: 검색(제목 · 아티스트 · 앨범 · **메모** · lrcText) + 필터 칩 `전체 / 공개 / 내 곡 / 오디오 / 비디오`(`filter-*` · `aria-pressed` · 샘플은 공개·오디오로 취급) · `track-vis-{i}` 🌐/🔒 칩 · `track-video-chip-{i}` 🎬.
@@ -117,7 +117,7 @@
 | `deleteTrackMedia` | `{ trackId }` | 작성자 본인 확인 후 `music/{uid}/{trackId}/` 삭제 |
 | (트리거) `onTrackDeleted` | `tracks/{trackId}` 삭제 | 고아 파일 자동 정리 |
 
-허용 contentType: `audio/mpeg|audio/mp3`(mp3) · `audio/mp4|audio/x-m4a`(m4a) · `video/mp4`(mp4) · `video/webm`(webm) · `image/webp|jpeg|png` · `text/plain`(.lrc). 크기 한도: 미디어 20MB · 자켓 2MB · `.lrc` 64KB. `trackId` `^[A-Za-z0-9_-]{4,80}$` · `fileName` `^[A-Za-z0-9._-]{1,120}$`.
+허용 contentType: `audio/mpeg|audio/mp3`(mp3) · `audio/mp4|audio/x-m4a`(m4a) · `video/mp4`(mp4) · `video/webm`(webm) · `image/webp|jpeg|png` · `text/plain`(.lrc/.txt). 크기 한도: 미디어 20MB · 자켓 2MB · 가사 64KB. `trackId` `^[A-Za-z0-9_-]{4,80}$` · `fileName` `^[A-Za-z0-9._-]{1,120}$`.
 
 ### 2.5 저장소 키
 
@@ -186,6 +186,7 @@ src/
 - 대표 스크린샷: `downloads/dmp-pr1-light-390.png`, `downloads/dmp-pr1-dark-390.png`.
 - **Step 2(PR #2) 로컬 Playwright 390×844(`/workspace/_dmp_pr2_verify.py`)**: 게스트(실제 네트워크) + 로그인 스텁(Firebase 모듈 스텁: 메모리 Firestore/Storage/Functions) 135 checks PASS · 업로드 시트 검증/진행(done·skipped)/PUT 3건/문서 필드(필수·선택·storagePaths·durationSec)/자동 선택 · 필터 5종 · 검색(메모 포함) · 메모 저장(≤2,000 검증) · 댓글 20건 페이지→더 보기 25건 · 작성(5필드·serverTimestamp)/수정/삭제 · 원곡 작성자 타인 댓글 삭제 · 공개↔비공개(문서·칩·댓글 섹션) · 삭제 확인 다이얼로그 · 비공개 트랙 `getBlob` 재생(blob URL) · 다크 · 3언어(ko/en/ja) · 가로 넘침 0px · 세로 페이지 스크롤 0 · 콘솔/페이지/HTTP(≥400) 에러 0.
 - 대표 스크린샷: `downloads/dmp-pr2-upload-390.png`, `downloads/dmp-pr2-comments-390.png`.
+- **PR #3 로컬 Playwright 390×844(`/workspace/_dmp_pr3_verify.py`)**: `.txt` 가사 선택(`Revelation3_20_Gospel.txt`) 통과·`.txt` 업로드는 서버에 `lyrics.lrc`(`text/plain`)로 PUT · 타임스탬프 있는/없는 `.txt` 파싱 · 일반 텍스트 가사 `data-state="plain"` 표시 · 라벨/힌트 `.lrc / .txt`(ko/en/ja) · 64KB 초과·확장자 오류 · 가로 넘침 0px · 콘솔/페이지 에러 0. 스크린샷 `downloads/dmp-pr3-txt-lyrics-390.png`.
 
 ## 6. 다음 예정 (Step 3 후보)
 

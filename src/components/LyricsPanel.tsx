@@ -7,6 +7,8 @@ interface LyricsPanelProps {
   lines: LyricLine[];
   activeIndex: number;
   onJump: (timeSec: number) => void;
+  /** 타임스탬프 없는 일반 텍스트 가사(.txt 폴백) — 싱크 하이라이트·탭 점프 없이 전체 줄을 같은 밝기로 표시 */
+  plain?: boolean;
 }
 
 /**
@@ -14,7 +16,7 @@ interface LyricsPanelProps {
  *  - 현재 시각의 줄을 하이라이트 + 중앙으로 자동 스크롤(사용자가 직접 스크롤한 뒤 4초간은 양보)
  *  - 가사 줄을 탭하면 그 시점으로 점프(onJump → player.seek)
  */
-export function LyricsPanel({ t, lines, activeIndex, onJump }: LyricsPanelProps) {
+export function LyricsPanel({ t, lines, activeIndex, onJump, plain = false }: LyricsPanelProps) {
   const listRef = useRef<HTMLOListElement | null>(null);
   const manualUntilRef = useRef(0);
 
@@ -52,7 +54,7 @@ export function LyricsPanel({ t, lines, activeIndex, onJump }: LyricsPanelProps)
       ) : (
         <ol className="lyrics-list" ref={listRef} data-testid="lyrics-list" onWheel={markManual} onTouchMove={markManual} onPointerDown={markManual}>
           {lines.map((line, i) => {
-            const state = i === activeIndex ? 'active' : i < activeIndex ? 'past' : 'upcoming';
+            const state = plain ? 'plain' : i === activeIndex ? 'active' : i < activeIndex ? 'past' : 'upcoming';
             return (
               <li key={`${line.time.toFixed(2)}-${i}`} className="lyric-item">
                 <button
@@ -62,7 +64,7 @@ export function LyricsPanel({ t, lines, activeIndex, onJump }: LyricsPanelProps)
                   data-time={line.time.toFixed(2)}
                   data-state={state}
                   aria-current={i === activeIndex ? 'true' : undefined}
-                  onClick={() => onJump(line.time)}
+                  onClick={plain ? undefined : () => onJump(line.time)}
                 >
                   {line.text}
                 </button>

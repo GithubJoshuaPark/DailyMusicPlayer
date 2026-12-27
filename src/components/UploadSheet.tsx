@@ -4,8 +4,8 @@
  *  · 로그인(이메일 인증 완료/Google) 사용자 전용 — 비로그인 상태면 로그인 안내를 보여 준다.
  *  · 입력: 제목(필수 1~120자) · 아티스트/출처(선택) · 메모(선택 ≤2,000자) ·
  *          공개 범위(모두보기 public / 나만보기 private · 기본 private) ·
- *          음악/영상 파일(MP3/M4A/MP4/WebM ≤20MB · 필수) · 자켓 이미지(WebP/JPG/PNG ≤2MB · 선택) · .lrc(≤64KB · 선택)
- *  · 진행: createTrackUploadUrl → PUT (미디어 · 자켓 · .lrc) → tracks/{trackId} setDoc → onUploaded(track)
+ *          음악/영상 파일(MP3/M4A/MP4/WebM ≤20MB · 필수) · 자켓 이미지(WebP/JPG/PNG ≤2MB · 선택) · 가사 .lrc / .txt(≤64KB · 선택)
+ *  · 진행: createTrackUploadUrl → PUT (미디어 · 자켓 · 가사) → tracks/{trackId} setDoc → onUploaded(track)
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -338,7 +338,7 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
           </div>
 
           <div className="upload-field">
-            <label className="upload-label" htmlFor="upload-lrc-input">
+            <label className="upload-label" htmlFor="upload-lrc-input" data-testid="upload-lrc-label">
               {t('uploadFieldLrc')}
             </label>
             <div className="upload-file-row">
@@ -351,7 +351,7 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
                 className="upload-file-native"
                 data-testid="upload-lrc-input"
                 type="file"
-                accept=".lrc,text/plain"
+                accept=".lrc,.txt,text/plain"
                 disabled={busy}
                 onChange={(e) => pickLrc(e.target.files && e.target.files[0] ? e.target.files[0] : null)}
               />
@@ -359,7 +359,7 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
                 {lrcFile ? `${lrcFile.name} · ${formatBytes(lrcFile.size)}` : t('uploadNoFile')}
               </span>
             </div>
-            <span className="upload-hint">{t('uploadLrcHint', { kb: Math.round(LRC_MAX_BYTES / 1024) })}</span>
+            <span className="upload-hint" data-testid="upload-lrc-hint">{t('uploadLrcHint', { kb: Math.round(LRC_MAX_BYTES / 1024) })}</span>
           </div>
 
           {(busy || progress.media !== 'idle') && (
