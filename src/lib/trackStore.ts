@@ -19,6 +19,7 @@ import {
   firebaseStorageUrl,
   getFirebase,
 } from './firebase';
+import { evictTrackMedia } from './mediaCache';
 import type {
   AuthUser,
   MediaType,
@@ -514,6 +515,8 @@ export async function changeTrackVisibility(track: Track, next: TrackVisibility)
     }
     throw new TrackError(visibilityErrorKey(e));
   }
+  // 공개 범위가 바뀌면 미디어 주소(공개 URL ↔ 인증 blob)가 달라진다 — 캐시 항목 정리
+  void evictTrackMedia(track.id);
 }
 
 /**
@@ -535,6 +538,7 @@ export async function deleteTrack(track: Track): Promise<void> {
     /* 문서는 이미 삭제 → onTrackDeleted 트리거가 Storage 를 정리한다 */
   }
   forgetResolvedMedia(track.id);
+  void evictTrackMedia(track.id);
 }
 
 /** 원곡 작성자 메모 저장 — `tracks/{trackId}.memo` (≤2,000자) */

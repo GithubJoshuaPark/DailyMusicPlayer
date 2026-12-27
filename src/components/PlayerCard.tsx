@@ -75,8 +75,11 @@ export function PlayerCard({ player, t, onCycleRepeat, onCycleRate }: PlayerCard
             <span>{usingVideo ? t('videoToggleToJacket') : t('videoToggleToVideo')}</span>
           </button>
         )}
-        {track && !usingVideo && track.audioSrc ? (
-          <audio ref={player.mediaRef} className="media-audio" src={track.audioSrc} preload="metadata" data-testid="media-audio" />
+        {/* PR #7 — iOS Safari 가 한 번 unlock 한 <audio> 인스턴스를 끝까지 유지하도록 상시 마운트(언마운트/재마운트 금지).
+            src 는 useMusicPlayer 가 el.src 로 직접 관리한다(동기 전환 + React 재렌더의 src 덮어쓰기·재로딩 방지).
+            track.audioSrc 가 잠시 비어 있어도(비공개 트랙 해석 중) 요소는 그대로 남는다. */}
+        {track && !usingVideo ? (
+          <audio ref={player.mediaRef} className="media-audio" preload="metadata" playsInline data-testid="media-audio" data-audio-src={track.audioSrc || undefined} />
         ) : null}
       </div>
 
