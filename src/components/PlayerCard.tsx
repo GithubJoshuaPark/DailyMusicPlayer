@@ -28,29 +28,46 @@ export function PlayerCard({ player, t, onCycleRepeat, onCycleRate }: PlayerCard
   const pct = duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0;
   const repeatText = t(repeatLabelKey(repeat));
   const sub = [track?.artist, track?.album].filter(Boolean).join(' · ');
+  // PR #4 — 자켓이 있고 영상 모드가 아니면 정사각 액자를 걷어내고 카드 전체를 자켓으로 채운다(풀블리드 배경).
+  // 자켓이 없거나 영상 재생 중(usingVideo)이면 기존 유리 카드 + 정사각 액자 레이아웃 그대로.
+  const hasJacketBg = !!(track && track.jacketSrc && !usingVideo);
 
   return (
-    <section className="player glass" data-testid="player-card" aria-label={t('nowPlaying')}>
-      <div className="jacket-stage" data-playing={isPlaying ? 'true' : 'false'}>
-        <div className="jacket-aura" aria-hidden="true" />
-        <div className="jacket-frame">
-          {usingVideo && track?.videoSrc ? (
-            <video ref={player.mediaRef} className="media-video" src={track.videoSrc} playsInline preload="metadata" data-testid="media-video" />
-          ) : track && track.jacketSrc ? (
-            <img
-              className="jacket-img"
-              data-testid="jacket-img"
-              src={track.jacketSrc}
-              alt={t('jacketAlt', { title: track.title })}
-              draggable={false}
-            />
-          ) : track ? (
-            <div className="jacket-empty" data-testid="jacket-empty" role="img" aria-label={t('jacketPlaceholder')}>
-              <Icon name="jacket" size={54} />
-              <span>{track.source === 'firestore' && track.visibility === 'private' && !track.audioSrc ? t('mediaLoading') : t('jacketPlaceholder')}</span>
+    <section
+      className={`player glass${hasJacketBg ? ' has-jacket-bg' : ''}`}
+      data-testid="player-card"
+      data-bg-mode={hasJacketBg ? 'true' : 'false'}
+      data-playing={isPlaying ? 'true' : 'false'}
+      aria-label={t('nowPlaying')}
+    >
+      {hasJacketBg && track ? (
+        <>
+          <img
+            className="player-bg-img"
+            data-testid="jacket-img"
+            src={track.jacketSrc}
+            alt={t('jacketAlt', { title: track.title })}
+            draggable={false}
+          />
+          <div className="player-bg-scrim" aria-hidden="true" />
+        </>
+      ) : null}
+      <div className={`jacket-stage${hasJacketBg ? ' is-bg-mode' : ''}`} data-playing={isPlaying ? 'true' : 'false'}>
+        {!hasJacketBg && (
+          <>
+            <div className="jacket-aura" aria-hidden="true" />
+            <div className="jacket-frame">
+              {usingVideo && track?.videoSrc ? (
+                <video ref={player.mediaRef} className="media-video" src={track.videoSrc} playsInline preload="metadata" data-testid="media-video" />
+              ) : track ? (
+                <div className="jacket-empty" data-testid="jacket-empty" role="img" aria-label={t('jacketPlaceholder')}>
+                  <Icon name="jacket" size={54} />
+                  <span>{track.source === 'firestore' && track.visibility === 'private' && !track.audioSrc ? t('mediaLoading') : t('jacketPlaceholder')}</span>
+                </div>
+              ) : null}
             </div>
-          ) : null}
-        </div>
+          </>
+        )}
         {canUseVideo && (
           <button type="button" className="video-chip" data-testid="video-toggle" onClick={player.toggleVideoMode}>
             <Icon name={usingVideo ? 'jacket' : 'video'} size={14} />

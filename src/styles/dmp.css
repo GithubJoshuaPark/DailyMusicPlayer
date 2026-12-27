@@ -767,6 +767,7 @@ html[data-theme='dark'] .orb-c {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
   padding: 0 6px 4px 2px;
 }
 .lyrics-title {
@@ -779,11 +780,17 @@ html[data-theme='dark'] .orb-c {
 .lyrics-title > span {
   color: var(--accent);
 }
+/* 헤더 힌트는 모바일 390px 에서도 절대 1줄 — 넘치면 말줄임(PR #4 · IMG_8139) */
 .lyrics-hint {
   font-size: 10.5px;
   color: var(--ink-faint);
   text-align: right;
   line-height: 1.3;
+  min-width: 0;
+  flex-shrink: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .lyrics-list {
   position: relative;
@@ -2379,9 +2386,232 @@ html[data-handwriting='1'] *:not(img):not(video):not(svg):not(path):not(rect):no
 }
 
 /* ------------------------------------------------------------------ *
+ * PR #4 — 자켓 풀블리드 카드 배경 (.player.has-jacket-bg)
+ *  자켓이 있고 영상 모드가 아니면 정사각 액자(.jacket-frame/.jacket-aura) 대신
+ *  카드 전체를 자켓 이미지(object-fit: cover)로 채우고, 하단에 다크 유리 스크림을
+ *  깔아 밝은·어두운 자켓 · 라이트/다크 테마 모두에서 WCAG AA(≥4.5:1) 로 읽힌다.
+ * ------------------------------------------------------------------ */
+
+.player.has-jacket-bg {
+  --jb-ink: #ffffff;
+  --jb-ink-soft: #f3f0f8;
+  --jb-accent: #ffd98c;
+  --jb-accent-bright: #ffe1a3;
+  --jb-on-gold: #23180a;
+  --jb-dark-glass: rgba(7, 9, 18, 0.44);
+  --jb-dark-glass-strong: rgba(7, 9, 18, 0.88);
+  --jb-line: rgba(255, 255, 255, 0.26);
+  --jb-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.62), 0 2px 12px rgba(0, 0, 0, 0.42);
+  --jb-play-a: #ffe1a3;
+  --jb-play-b: #e0a548;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #0a0c17;
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: 0 22px 46px rgba(10, 12, 26, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+html[data-theme='dark'] .player.has-jacket-bg {
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* 풀블리드 배경 레이어 — 카드 전체를 덮는 자켓 이미지 */
+.player-bg-img {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  border-radius: inherit;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  transform-origin: center;
+  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.player.has-jacket-bg[data-playing='true'] .player-bg-img {
+  animation: player-bg-breathe 12s ease-in-out infinite;
+}
+
+/* 가독성 그라디언트 스크림 — 상단은 은은한 베일, 하단 240px 은 텍스트 영역을 덮는 짙은 다크 유리.
+ * 상단 아트워크는 최대한 탁 트이게 두고(카드 위 ~37%), 텍스트가 시작되는 지점에서 빠르게 0.9+ 로 짙어진다. */
+.player-bg-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(180deg, rgba(7, 9, 18, 0.18) 0%, rgba(7, 9, 18, 0) 100%),
+    linear-gradient(
+      180deg,
+      rgba(7, 9, 18, 0) 0%,
+      rgba(7, 9, 18, 0.18) 6%,
+      rgba(7, 9, 18, 0.58) 11%,
+      rgba(7, 9, 18, 0.88) 15%,
+      rgba(7, 9, 18, 0.93) 19%,
+      rgba(7, 9, 18, 0.97) 100%
+    );
+  background-repeat: no-repeat;
+  background-size: 100% 64px, 100% min(100%, 240px);
+  background-position: top left, bottom left;
+}
+
+/* 배경·스크림 위에 콘텐츠가 올라간다 */
+.player.has-jacket-bg > .jacket-stage,
+.player.has-jacket-bg > .track-meta,
+.player.has-jacket-bg > .player-error,
+.player.has-jacket-bg > .progress-row,
+.player.has-jacket-bg > .controls {
+  position: relative;
+  z-index: 2;
+}
+
+/* 상단 아트워크 숨 쉴 여백 — 액자 없이 자켓이 탁 트인다 */
+.jacket-stage.is-bg-mode {
+  width: 100%;
+  height: 168px;
+  aspect-ratio: auto;
+  margin: 2px 0 0;
+  pointer-events: none;
+}
+.jacket-stage.is-bg-mode .video-chip {
+  top: 2px;
+  right: 2px;
+  bottom: auto;
+  pointer-events: auto;
+  background: var(--jb-dark-glass-strong, rgba(7, 9, 18, 0.88));
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.3);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+/* 트랙 메타 */
+.has-jacket-bg .now-playing-label {
+  color: var(--jb-accent);
+  text-shadow: var(--jb-text-shadow);
+}
+.has-jacket-bg .sample-chip {
+  background: var(--jb-dark-glass-strong);
+  color: var(--jb-accent-bright);
+  border-color: rgba(255, 217, 140, 0.5);
+}
+.has-jacket-bg .track-title {
+  color: var(--jb-ink);
+  text-shadow: var(--jb-text-shadow);
+}
+.has-jacket-bg .track-sub {
+  color: var(--jb-ink-soft);
+  text-shadow: var(--jb-text-shadow);
+}
+.has-jacket-bg .player-error {
+  background: rgba(127, 22, 16, 0.88);
+  color: #ffffff;
+}
+.has-jacket-bg .eq i {
+  background: var(--jb-accent);
+}
+
+/* 진행 바 */
+.has-jacket-bg .time-label {
+  color: var(--jb-ink-soft);
+  text-shadow: var(--jb-text-shadow);
+}
+.has-jacket-bg .seek::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, var(--jb-accent) 0 var(--pct, 0%), rgba(255, 255, 255, 0.34) var(--pct, 0%) 100%);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.has-jacket-bg .seek::-webkit-slider-thumb {
+  background: #ffffff;
+  border-color: var(--jb-accent);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+}
+.has-jacket-bg .seek::-moz-range-track {
+  background: rgba(255, 255, 255, 0.34);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.has-jacket-bg .seek::-moz-range-progress {
+  background: var(--jb-accent);
+}
+.has-jacket-bg .seek::-moz-range-thumb {
+  background: #ffffff;
+  border-color: var(--jb-accent);
+}
+.has-jacket-bg .seek:focus-visible {
+  outline-color: var(--jb-accent-bright);
+}
+
+/* 컨트롤 — 포스터 위 다크 유리 알약 + 골드 재생 버튼 */
+.has-jacket-bg .ctrl {
+  color: var(--jb-ink);
+  text-shadow: var(--jb-text-shadow);
+}
+.has-jacket-bg .ctrl:focus-visible {
+  outline-color: var(--jb-accent-bright);
+}
+.has-jacket-bg .ctrl-mini,
+.has-jacket-bg .ctrl-nav {
+  background: var(--jb-dark-glass);
+  border: 1px solid var(--jb-line);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.has-jacket-bg .ctrl-mini.is-on {
+  background: rgba(7, 9, 18, 0.6);
+  border-color: rgba(255, 217, 140, 0.78);
+  color: var(--jb-accent-bright);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 217, 140, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.has-jacket-bg .ctrl-caption {
+  color: var(--jb-ink-soft);
+  text-shadow: var(--jb-text-shadow);
+}
+.has-jacket-bg .ctrl-mini.is-on .ctrl-caption {
+  color: var(--jb-accent-bright);
+}
+.has-jacket-bg .rep-badge {
+  background: var(--jb-accent);
+  color: var(--jb-on-gold);
+  text-shadow: none;
+}
+.has-jacket-bg .play-btn {
+  background: linear-gradient(145deg, var(--jb-play-a), var(--jb-play-b));
+  color: var(--jb-on-gold);
+  text-shadow: none;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45), 0 0 0 6px rgba(255, 217, 140, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.has-jacket-bg .play-btn[data-playing='true'] {
+  animation-name: play-pulse-bg;
+}
+
+/* ------------------------------------------------------------------ *
  * 애니메이션
  * ------------------------------------------------------------------ */
 
+@keyframes player-bg-breathe {
+  0%,
+  100% {
+    transform: scale(1.015);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+@keyframes play-pulse-bg {
+  0%,
+  100% {
+    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.45), 0 0 0 0 rgba(255, 217, 140, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  }
+  50% {
+    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.45), 0 0 0 10px rgba(255, 217, 140, 0), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  }
+}
 @keyframes dmp-spin {
   to {
     transform: rotate(360deg);
@@ -2410,6 +2640,10 @@ html[data-handwriting='1'] *:not(img):not(video):not(svg):not(path):not(rect):no
   .jacket-stage {
     width: min(54vw, 210px);
   }
+  .jacket-stage.is-bg-mode {
+    width: 100%;
+    height: 112px;
+  }
   .player {
     gap: 5px;
     padding: 10px 12px 8px;
@@ -2429,14 +2663,16 @@ html[data-handwriting='1'] *:not(img):not(video):not(svg):not(path):not(rect):no
 @media (prefers-reduced-motion: reduce) {
   .jacket-aura::before,
   .eq i,
-  .play-btn {
+  .play-btn,
+  .player-bg-img {
     animation: none !important;
   }
   .sheet,
   .modal,
   .dmp-toast,
   .lyric-line,
-  .jacket-img {
+  .jacket-img,
+  .player-bg-img {
     transition-duration: 0.01ms !important;
   }
 }
