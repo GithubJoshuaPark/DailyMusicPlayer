@@ -1,6 +1,6 @@
 # AGENTS.md — Daily Music Player 정본 지침서
 
-> 최종 확인: 2026-12-27 (KST · PR #5 자켓 위 투명 유리판(검정 스크림 제거) · PR #4 자켓 풀블리드 카드 배경 · Lyrics 헤더 힌트 1줄 · i18n v4 · PR #3 가사 파일 `.lrc` / `.txt` 허용 · Step 2 업로드·조회·메모·YouTube형 댓글 · HQ PR #52 백엔드) · 대상 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR) · **React 19 + Vite 6 + TypeScript 5.7** · git 클론 `/workspace/daily-music-player-repo`
+> 최종 확인: 2026-12-28 (KST · PR #7 iOS 연속 재생 + IndexedDB 캐시(`dmp_media_cache_v1`) · PR #6 유리판 투명도 0.42/0.36 · PR #5 자켓 위 투명 유리판(검정 스크림 제거) · PR #4 자켓 풀블리드 카드 배경 · Lyrics 헤더 힌트 1줄 · i18n v4 · PR #3 가사 파일 `.lrc` / `.txt` 허용 · Step 2 업로드·조회·메모·YouTube형 댓글 · HQ PR #52 백엔드) · 대상 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR) · **React 19 + Vite 6 + TypeScript 5.7** · git 클론 `/workspace/daily-music-player-repo`
 > 이 문서는 이 저장소의 **사실의 정본(아키텍처 · 데이터 스키마 · localStorage 키 · 서비스 워커 · 명령)**이다.
 > 형제 프로젝트 《Daily Express》(`DailyEnglishExpress`) · 《세 줄 일기》(`ThreeLinesDiary`)와 같은 구조·규칙을 따른다.
 
@@ -41,7 +41,7 @@
   - 트랙 메타: `지금 재생 중` + 이퀄라이저 4바(`data-on`) · 샘플 칩 · 제목(`data-testid="track-title"`) · `가수 · 앨범`(`track-sub`).
   - 진행 시크바(`data-testid="seek"` range) · 현재/전체 시간(`time-current` / `time-duration`, `m:ss`).
   - 컨트롤 5열: **반복**(`repeat-btn` · `data-mode="off|one|all"` · 캡션 `끔/1곡/전체` · 배지 `1`/`∞`) · **이전**(`prev-btn`) · **재생/일시정지**(`play-btn` · `data-playing`) · **다음**(`next-btn`) · **재생 속도**(`speed-btn` · `data-rate="0.8|1|1.25"` · `0.8× → 1× → 1.25×` 순환). 이전 버튼은 3초 초과 재생 중이면 처음으로, 아니면 이전 트랙.
-  - `<audio data-testid="media-audio">` 는 자켓 스테이지 안(숨김 · 풀블리드 모드에서도 유지)에 렌더. 미디어 이벤트(`timeupdate · seeked · loadedmetadata · durationchange · play · pause · ended · error`)는 `useMusicPlayer` 가 연결한다.
+  - `<audio data-testid="media-audio">` 는 자켓 스테이지 안(숨김 · 풀블리드 모드에서도 유지)에 렌더. **PR #7 부터 `!usingVideo` 이면 상시 마운트**(`playsInline` · `track.audioSrc` 가 잠시 비어도 언마운트 금지)하고 `src` 는 `useMusicPlayer` 가 `el.src` 로 직접 관리한다. 미디어 이벤트(`timeupdate · seeked · loadedmetadata · durationchange · play · pause · ended · error`)는 `useMusicPlayer` 가 연결한다.
 - **싱크 가사 패널(`LyricsPanel.tsx`)**: 헤더 힌트(`.lyrics-hint` · `lyricsHint`)는 `white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1` 로 모바일 390px 에서도 절대 1줄(짧은 문구 ko `탭해서 이동` · en `Tap to jump` · ja `タップで移動`). `.lrc` / `.txt` 파싱(`src/lib/lrc.ts` — 메타 태그 · 다중 타임태그 · `[hh:]mm:ss.xxx`) → 현재 줄 `.is-active`(금빛 배경 + 왼쪽 액센트 바 + 1.02 확대) · 지난 줄 `is-past` · 예정 줄 `is-upcoming`. 활성 줄은 패널 중앙으로 자동 스크롤(사용자가 리스트를 직접 스크롤/터치하면 4초간 양보). 가사 줄 탭 → 그 시점으로 `seek` 점프. `data-testid="lyrics-list"`, 각 줄 `.lyric-line[data-index][data-time][data-state]`. **타임태그가 없는 일반 텍스트 `.txt` 가사**는 `parseLrc` 가 `plain: true` · 각 줄 `time: 0` 으로 폴백하고 패널이 `data-state="plain"` (`is-plain`, 싱크 없이 전체 줄 같은 밝기 · 탭 점프 없음)으로 표시한다(빈 화면 0).
 - **하단 독(`.dock`)**: `🎵 플레이리스트`(곡 수 배지 `data-testid="dock-playlist"`) · `💬 메모 · 댓글`(메모 수 배지 `data-testid="dock-memo"`). `.dock` 도 글자 크기 스케일 제외.
 - **바텀 시트(`BottomSheet.tsx` + `PlaylistTab.tsx` / `MemoTab.tsx`)**:
@@ -130,6 +130,7 @@
 | `dmp:font-size-step` | `0..3` (기본 1 = +2px) |
 | `dmp_i18n_v1` | i18n 캐시(정적 JSON 최신 사본) |
 | `dmp_memos_v1` | 로컬 샘플 트랙 미리보기 메모 `{ [trackId]: Memo[] }` (샘플 전용 · Firestore 트랙 메모는 `tracks/{id}.memo`) |
+| (IndexedDB) `dmp_media_cache_v1` | PR #7 미디어 캐시 — DB version 1 · object store `media`(`keyPath: 'key'` · index `lastUsedAt`) · 키 `${track.source}:${track.id}|${track.updatedAt ?? ''}|${kind}`(`audio`/`jacket`) · 값 `{ key, trackId, kind, blob, size, contentType, lastUsedAt }` · 최대 **150MB** 초과 시 오래된 순 LRU 삭제 · `blob:`/`data:` URL 저장 제외 · IndexedDB 불가·CORS·네트워크 오류는 원본 URL 폴백 |
 
 ## 3. 로컬 샘플 트랙 (`public/samples/`)
 
@@ -159,12 +160,13 @@ src/
   lib/trackStore.ts        Step 2 쓰기 — 업로드(createTrackUploadUrl → PUT → setDoc) · 공개 범위 · 삭제 · 메모 · 비공개 getBlob 재생 · 검증 상수
   lib/lrc.ts               .lrc 파싱 · 활성 줄 이진탐색 · formatTime · parseLengthTag
   lib/samples.ts           SAMPLE_TRACKS
+  lib/mediaCache.ts        PR #7 IndexedDB 미디어 캐시(`dmp_media_cache_v1`) — getCachedMediaUrl · fetchAndCacheMedia · prefetchTrackMedia · evictTrackMedia · getCacheStats · peekCachedMediaUrl(동기 lookup)
   lib/appInfo.ts           APP_VERSION
   hooks/useI18n.ts         i18n(번들 + 캐시 + 정적 재조회)
   hooks/useTheme.ts        light/dark
   hooks/useFontSize.ts     글자 크기 4단계 (+2px 기본)
   hooks/useFontSelect.ts   글씨체 7종 · 손글씨 Bold 700
-  hooks/useMusicPlayer.ts  재생 상태 머신(미디어 한 요소 · 반복/속도/영상 모드)
+  hooks/useMusicPlayer.ts  재생 상태 머신(미디어 한 요소 · 반복/속도/영상 모드) — PR #7: goTo/ended 에서 `el.src`+`el.play()` 동기 실행 · `pendingAutoplayRef` 는 안전 폴백 · 다음 트랙 프리페치 · 캐시 Object URL 우선
   hooks/useLyrics.ts       LRC 로드(메모리 캐시)
   hooks/useAuth.ts         Auth 상태 구독 + 동작 묶음
   hooks/useMemos.ts        로컬 미리보기 메모 (샘플 트랙 전용)
@@ -189,6 +191,7 @@ src/
 - 대표 스크린샷: `downloads/dmp-pr2-upload-390.png`, `downloads/dmp-pr2-comments-390.png`.
 - **PR #3 로컬 Playwright 390×844(`/workspace/_dmp_pr3_verify.py`)**: `.txt` 가사 선택(`Revelation3_20_Gospel.txt`) 통과·`.txt` 업로드는 서버에 `lyrics.lrc`(`text/plain`)로 PUT · 타임스탬프 있는/없는 `.txt` 파싱 · 일반 텍스트 가사 `data-state="plain"` 표시 · 라벨/힌트 `.lrc / .txt`(ko/en/ja) · 64KB 초과·확장자 오류 · 가로 넘침 0px · 콘솔/페이지 에러 0. 스크린샷 `downloads/dmp-pr3-txt-lyrics-390.png`.
 - **PR #4 로컬 Playwright 390×844(`/workspace/_dmp_pr4_verify.py`)**: 73 checks PASS · 풀블리드 `player-bg-img` 기하(card 대비 1px 테두리 안쪽까지 덮음 · `object-fit: cover`) · `.jacket-frame`/`.jacket-aura` 0개 · 스크림 · 재생 breathing · `prefers-reduced-motion: reduce` 꺼짐 · 재생/시크/반복/속도 회귀 · 대비 16요소 × 5자켓(흰·검은·남색·어두운 글로우·샘플) × 라이트/다크 = 160 측정 전부 ≥4.5:1(최저 12.39:1) · 자켓 없음/영상 모드 폴백(스텁) · `lyrics-hint` 1줄(ko/en/ja/+6px) · i18n v4 · 넘침 0px · 콘솔/페이지/HTTP 에러 0. 스크린샷 `downloads/dmp-pr4-bg-light-390.png` · `downloads/dmp-pr4-bg-dark-390.png` · `downloads/dmp-pr4-bg-darkjacket-390.png` · `downloads/dmp-pr4-bg-nojacket-390.png`.
+- **PR #7 로컬 Playwright 390×844(`/workspace/_dmp_pr7_verify.py`)**: 47 checks PASS · IndexedDB `dmp_media_cache_v1` 생성(v1 · store `media` · index `lastUsedAt`) · 샘플 오디오/자켓 Blob 저장(count 2 · 3,705,524 B) · `<audio>` 상시 마운트(같은 DOM 노드 · `playsInline`) · 캐시된 Blob Object URL 로 다음 곡 동기 전환(클릭 같은 태스크에서 `play()` — delta 0.4ms) · goTo/다음/이전/반복 one·all ended 재시작 · 넘침 0px · 콘솔/페이지/HTTP 에러 0. 스크린샷 `downloads/dmp-pr7-cache-390.png`.
 - **PR #5 로컬 Playwright 390×844(`/workspace/_dmp_pr5_verify.py`)**: 56 checks PASS · 검정 스크림(`rgba(7,9,18)` · `.player-bg-scrim`) 전면 제거(로드 CSS 원문 포함) · `player-bg-img` `object-fit: cover` · `object-position: center` · 상단 stage 덮개 0 · 유리판 `.player-glass-panel`(flex column · 22px · 1px 테두리 · `backdrop-filter: blur(14px) saturate(140%)` + `-webkit-` 짝) · 라이트 `rgba(255,250,244,0.64)` + `#241c14` / 다크 `rgba(28,32,54,0.56)` + `#f7f3eb` · 메타/시크바/컨트롤 패널 내부 · 재생 breathing·시크·반복·속도 회귀 · 자켓 없음/영상 모드 폴백(스텁 · `.player-track-group` `display: contents`) · `lyrics-hint` 1줄(기본/+6px) · 넘침 0px · 세로 스크롤 0 · 콘솔/페이지/HTTP 에러 0. 스크린샷 `downloads/dmp-pr5-glass-light-390.png` · `downloads/dmp-pr5-glass-dark-390.png` · `downloads/dmp-pr5-glass-darkjacket-390.png`. 참고 대비 측정: 샘플 라이트 16요소 전부 ≥4.5:1(최저 4.69:1) · 다크(유리 0.56)는 밝은 자켓 위에서 작은 글자 2.6~3.7:1(제목 21px bold 3.69:1 — 큰 글자 AA 3:1 충족) — 투명 유리 설계의 트레이드오프.
 
 ## 6. 다음 예정 (Step 3 후보)

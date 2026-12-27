@@ -5,9 +5,11 @@
 - 라이브: https://githubjoshuapark.github.io/DailyMusicPlayer/
 - 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR)
 
-## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5)
+## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7)
 
-- 🖼️ **자켓 풀블리드 + 투명 유리판(PR #5)** — 자켓이 있으면 정사각 액자를 걷어내고 카드 전체를 자켓 이미지(`cover · center`)로 꽉 채웁니다 · 검정 스크림 없이 상단은 자켓이 맑게 보이고, 트랙 정보·시크바·컨트롤은 카드 안쪽 반투명 프로스트 유리판(라이트: 따뜻한 흰 유리 / 다크: 맑은 남색 유리 · `blur(14px) saturate(140%)`)에 담습니다 · 재생 중 은은한 breathing(`prefers-reduced-motion` 존중) · 자켓이 없거나 트랙에 MP4(`videoSrc`)가 있으면 기존 정사각 자켓 스테이지/영상 영역 그대로(`🎬 영상 보기 ↔ 🖼️ 자켓 보기`, 같은 재생 위치 유지)
+- 💾 **IndexedDB 미디어 캐시 + iOS 연속 재생(PR #7)** — 오디오·자켓을 IndexedDB `dmp_media_cache_v1`(object store `media` · 최대 150MB · 오래된 순 LRU 삭제)에 저장하고 다음 트랙을 미리 받아 둡니다 · 트랙 전환(`goTo`)·`ended`(한 곡/전체 반복)에서 캐시된 Blob Object URL 로 **같은 `<audio>` 요소를 끊김 없이 동기 전환**해 iOS Safari `NotAllowedError`(재생 차단)를 근본 수정 · `<audio>` 는 항상 마운트 유지(`playsInline`) · IndexedDB 불가·CORS·네트워크 오류는 원본 URL 로 조용히 폴백 · 비공개 `blob:` URL 은 캐시하지 않음 · 트랙 삭제/공개 범위 변경 시 캐시 정리
+
+- 🖼️ **자켓 풀블리드 + 투명 유리판(PR #5 · 투명도 PR #6)** — 자켓이 있으면 정사각 액자를 걷어내고 카드 전체를 자켓 이미지(`cover · center`)로 꽉 채웁니다 · 검정 스크림 없이 상단은 자켓이 맑게 보이고, 트랙 정보·시크바·컨트롤은 카드 안쪽 반투명 프로스트 유리판(라이트 `0.42` / 다크 `0.36` · `blur(12px) saturate(135%)`)에 담습니다 · 재생 중 은은한 breathing(`prefers-reduced-motion` 존중) · 자켓이 없거나 트랙에 MP4(`videoSrc`)가 있으면 기존 정사각 자켓 스테이지/영상 영역 그대로(`🎬 영상 보기 ↔ 🖼️ 자켓 보기`, 같은 재생 위치 유지)
 - 🎵 **플레이어** — 재생/일시정지 · 이전/다음 · 진행 시크바(현재/전체 시간) · 반복 모드(`반복 끔 → 한 곡 반복 → 전체 반복`) · 재생 속도(`0.8× → 1× → 1.25×`)
 - 🎤 **싱크 가사(.lrc / .txt)** — 실시간 하이라이트 · 현재 줄 자동 스크롤 · 가사 줄을 누르면 그 시점으로 점프 · 타임스탬프 없는 일반 텍스트 `.txt` 가사도 싱크 없이 줄 그대로 표시 · 헤더 힌트(`탭해서 이동` / `Tap to jump` / `タップで移動`)는 390px 에서도 항상 1줄
 - 📃 **플레이리스트 시트** — 트랙 목록 · 검색 미리보기(제목·가수·앨범) · 재생 중 표시 · 길이
