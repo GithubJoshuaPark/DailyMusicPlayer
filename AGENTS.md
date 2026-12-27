@@ -21,7 +21,7 @@
 | 항목 | 값 |
 |---|---|
 | 이름 | 《Daily Music Player》 |
-| 라이브 URL (예정) | https://githubjoshuapark.github.io/DailyMusicPlayer/ (`base: '/DailyMusicPlayer/'`) |
+| 라이브 URL | https://githubjoshuapark.github.io/DailyMusicPlayer/ (`base: '/DailyMusicPlayer/'` · 2026-12-27 GitHub Pages Actions 배포 완료 · Pages Source: GitHub Actions) |
 | 저장소 | `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치) |
 | 핵심 정체성 | 자켓 이미지(1024 정사각) · 실시간 싱크 `.lrc` 가사 · 플레이리스트로 듣는 데일리 뮤직 플레이어 (PWA) |
 | 기술 스택 | **React 19 + Vite 6 + TypeScript 5.7** · 루트 `index.html` → `src/main.tsx` → `src/App.tsx`. `public/`(sw.js · manifest · 아이콘 · `samples/`)는 Vite 가 `dist/` 로 복사, 루트 `data/daily-music-player_i18n.json` 은 `vite.config.ts` `closeBundle` 플러그인이 `dist/data/` 로 복사 |
@@ -145,4 +145,5 @@ src/
 
 - 로그인 후 **업로드**(MP3/MP4/자켓/LRC → Firebase Storage + Firestore `tracks/{id}`) UI · 메모/댓글 Firestore 저장(`tracks/{trackId}/memos` · `comments`).
 - Firestore 보안 규칙 배포 후 `tracks` 공개 읽기 활성화 — 앱은 수정 없이 원격 트랙으로 자동 전환된다(`fetchTracksFromFirestore` 성공 시).
-- GitHub Pages 활성화(Settings → Pages → Source: GitHub Actions)는 저장소 소유자가 1회 설정한다.
+- GitHub Pages 활성화(Settings → Pages → Source: GitHub Actions)는 2026-12-27 저장소 소유자가 완료했다. 저장소의 **Default branch 는 `dev`** (빈 저장소에 dev 를 먼저 푸시해 GitHub 이 첫 브랜치를 기본으로 지정 · 삭제 불가) — 배포는 `main` 푸시 트리거라 동작에는 영향 없음.
+- **Pickle GitHub App 에는 `workflows` 권한이 없다** — `.github/workflows/*` 를 바꾸는 커밋은 셸 `git push`·`gh api` 가 거부된다. 워크플로우 파일은 로그인된 브라우저(GitHub 웹 업로드 `/upload/main/.github/workflows`)로 올리고 `git pull` 로 맞춘다(2026-12-27 `d1924fb` 가 그 예).

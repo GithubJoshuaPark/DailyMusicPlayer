@@ -2,7 +2,7 @@
 
 > 자켓 이미지와 실시간 싱크 가사로 듣는 데일리 뮤직 플레이어 — **React 19 + Vite 6 + TypeScript 5.7**
 
-- 라이브(예정): https://githubjoshuapark.github.io/DailyMusicPlayer/
+- 라이브: https://githubjoshuapark.github.io/DailyMusicPlayer/
 - 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR)
 
 ## 기능 (Step 1-B · PR #1)
@@ -37,7 +37,7 @@ npm run preview    # dist 미리보기
 
 - `main` 푸시 → `.github/workflows/deploy-pages.yml` (build → deploy 2-job GitHub Pages Actions)
 - `dev` 푸시 / `main` 대상 PR → `.github/workflows/ci-vite.yml` (typecheck + build + dist/SW 검증)
-- GitHub Pages 는 저장소 **Settings → Pages → Source: GitHub Actions** 로 1회 켜야 반영된다.
+- GitHub Pages Source: **GitHub Actions** 활성화 완료(2026-12-27).
 
 ## Firebase 트랙 문서 약속 (Step 2 업로드)
 
