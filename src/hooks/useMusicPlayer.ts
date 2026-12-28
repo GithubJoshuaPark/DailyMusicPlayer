@@ -17,16 +17,65 @@ import { mediaCacheKey, peekCachedMediaUrl, prefetchTrackMedia } from '../lib/me
  *  - `useEffect([mediaKey])` 는 비동기 지연/영상 토글 등 `pendingAutoplayRef` 가 남은 경우의 안전 폴백으로만
  *    쓰고, `<audio>` 의 `src` 도 이 훅이 직접 관리한다(항상 마운트된 같은 요소를 끝까지 유지).
  *  - 현재 트랙이 재생/선택되면 다음 트랙을 조용히 프리페치한다.
+ *
+ * PR #11 — 전체 반복(`repeat all`) 복귀 시 iOS Safari `blob:` 재생 거부(`MEDIA_ERR_SRC_NOT_SUPPORTED`) 대응:
+ *  - 공개 http(s) 트랙은 온라인일 때 원본 HTTPS(`track.audioSrc`)를 우선 반환한다(IndexedDB `blob:` 캐시는
+ *    `navigator.onLine === false` 오프라인일 때만 우선). 비공개 트랙(빈 값 · `blob:` · firestore private)은 기존 그대로.
+ *  - `error` / `play()` 거부(`onPlayError`) 시 현재 src 가 `blob:` 이고 원본이 http(s) 면 원본 HTTPS 로 **1회 자동 폴백**
+ *    (`fallbackTriedRef` 로 무한 루프 방지 · 오디오뿐 아니라 `usingVideo` 의 `videoSrc` 도 동일 원칙).
+ *  - 오류 상태에서 ▶(`play()`)를 다시 누르면 `errorKey` 를 지우고 `blob:` 이면 원본 주소로 교체 → `load()` → `play()` 로 복구.
+ *  - `prefetchTrackMedia`(오디오·자켓·lrc IndexedDB 캐시)는 그대로 유지(오프라인 재생 보존).
  */
 
 export const PLAYBACK_RATES: PlaybackRate[] = [0.8, 1, 1.25];
 export const REPEAT_ORDER: RepeatMode[] = ['off', 'one', 'all'];
 
-/** 트랙의 오디오 주소 — 캐시 Object URL 이 준비돼 있으면 우선(동기 전환용) */
+/** `blob:` URL 인지 */
+function isBlobUrl(url: string | null | undefined): boolean {
+  return !!url && /^blob:/i.test(url);
+}
+
+/**
+ * http(s) 주소 판정 — 절대 URL 이면 그대로, 상대 경로(샘플 트랙 `/DailyMusicPlayer/samples/...`)는
+ * 같은 출처 `location` 기준으로 절대화해 http(s) 면 그 절대 주소를 돌려준다. `blob:` · `data:` · 빈 값은 ''.
+ */
+function toHttpUrl(url: string | null | undefined): string {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url)) return url;
+  if (/^(blob:|data:)/i.test(url)) return '';
+  try {
+    const base = typeof location !== 'undefined' ? location.href : undefined;
+    const abs = new URL(url, base).href;
+    return /^https?:\/\//i.test(abs) ? abs : '';
+  } catch {
+    return '';
+  }
+}
+
+/** 비공개 트랙 — 빈 값 · 인증 `blob:` · firestore `visibility: 'private'` */
+function isPrivateTrack(track: Track): boolean {
+  return !track.audioSrc || isBlobUrl(track.audioSrc) || (track.source === 'firestore' && track.visibility === 'private');
+}
+
+/**
+ * 트랙의 오디오 주소 (PR #11)
+ *  - 비공개 트랙: 기존처럼 캐시 Object URL → `track.audioSrc`.
+ *  - 공개 http(s) 트랙: 온라인일 때는 **원본 HTTPS 우선**(iOS Safari Byte-Range 스트리밍 · seek · 연속 반복 안정),
+ *    오프라인(`navigator.onLine === false`)일 때만 IndexedDB `blob:` 캐시 우선.
+ */
 function resolveAudioSrc(track: Track | null | undefined): string {
   if (!track) return '';
   const cached = peekCachedMediaUrl(mediaCacheKey(track, 'audio'));
+  if (isPrivateTrack(track)) return cached || track.audioSrc || '';
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (offline) return cached || track.audioSrc || '';
+  if (toHttpUrl(track.audioSrc)) return track.audioSrc;
   return cached || track.audioSrc || '';
+}
+
+/** 폴백 시도 기록 키 — 같은 트랙 · 같은 모드(오디오/영상)에서 한 번만 */
+function fallbackKeyOf(track: Track, video: boolean): string {
+  return `${track.source}:${track.id}|${video ? 'video' : 'audio'}`;
 }
 
 function trackWantsVideoEl(track: Track | null | undefined): boolean {
@@ -85,21 +134,66 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
   const durationRef = useRef(duration);
   durationRef.current = duration;
   const handleEndedRef = useRef<() => void>(() => {});
+  /** PR #11 — `blob:` 실패 → 원본 http(s) 자동 폴백을 이미 시도한 트랙 키(무한 루프 방지) */
+  const fallbackTriedRef = useRef('');
+  /** errorKey 최신값(play() 재재생 복구 판정용) */
+  const errorKeyRef = useRef(errorKey);
+  errorKeyRef.current = errorKey;
+  /** safePlay 순환 참조(blobFallback → safePlay → onPlayError → blobFallback) 분리용 */
+  const safePlayRef = useRef<(el: HTMLMediaElement | null) => void>(() => {});
 
   const track = tracks[index] ?? null;
   const canUseVideo = !!track?.videoSrc;
   const usingVideo = videoMode && canUseVideo;
+  const usingVideoRef = useRef(usingVideo);
+  usingVideoRef.current = usingVideo;
   // 미디어 주소까지 키에 넣는다 — 비공개 트랙의 인증 object URL 이 늦게 붙어도 리스너를 다시 연결한다.
   const mediaSrc = track ? (usingVideo ? track.videoSrc ?? '' : track.audioSrc ?? '') : '';
   const mediaKey = track ? `${track.source}:${track.id}|${usingVideo ? 'video' : 'audio'}|${mediaSrc}` : 'none';
 
-  /** play() 거부 처리 — AbortError(빠른 전환으로 중단)는 무시, NotAllowedError 는 차단 안내 */
-  const onPlayError = useCallback((e: unknown) => {
-    const name = (e as { name?: string } | null)?.name ?? '';
-    if (name === 'AbortError') return;
-    setIsPlaying(false);
-    setErrorKey(name === 'NotAllowedError' ? 'playbackBlocked' : 'playerError');
+  /**
+   * PR #11 — `blob:` 재생 실패 시 원본 http(s) 주소로 **1회** 자동 폴백.
+   *  - 현재 미디어 src(`getAttribute('src')` 또는 `currentSrc`)가 `blob:` 이고,
+   *    현재 트랙의 원본 주소(오디오 `audioSrc` · 영상 모드면 `videoSrc`)가 http(s) 일 때만.
+   *  - 같은 트랙 · 같은 모드에서 이미 시도했으면 false(무한 루프 방지 `fallbackTriedRef`).
+   *  - `el.src = 원본` → `el.load()` → `el.playbackRate = rateRef.current` → `safePlay(el)` · errorKey 유지 안 함.
+   */
+  const tryBlobFallback = useCallback((el: HTMLMediaElement | null): boolean => {
+    if (!el) return false;
+    const attrSrc = el.getAttribute('src') || '';
+    const curSrc = el.currentSrc || '';
+    if (!isBlobUrl(attrSrc) && !isBlobUrl(curSrc)) return false;
+    const tr = tracksRef.current[indexRef.current];
+    if (!tr) return false;
+    const video = usingVideoRef.current;
+    const orig = toHttpUrl(video ? tr.videoSrc : tr.audioSrc);
+    if (!orig) return false;
+    const key = fallbackKeyOf(tr, video);
+    if (fallbackTriedRef.current === key) return false;
+    fallbackTriedRef.current = key;
+    try {
+      el.src = orig;
+      el.load();
+      el.playbackRate = rateRef.current;
+    } catch {
+      /* ignore */
+    }
+    setErrorKey('');
+    safePlayRef.current(el);
+    return true;
   }, []);
+
+  /** play() 거부 처리 — AbortError(빠른 전환으로 중단)는 무시, blob: 소스는 원본 폴백, NotAllowedError 는 차단 안내 */
+  const onPlayError = useCallback(
+    (e: unknown) => {
+      const name = (e as { name?: string } | null)?.name ?? '';
+      if (name === 'AbortError') return;
+      if (tryBlobFallback(mediaElRef.current)) return;
+      setIsPlaying(false);
+      setErrorKey(name === 'NotAllowedError' ? 'playbackBlocked' : 'playerError');
+    },
+    [tryBlobFallback]
+  );
 
   const safePlay = useCallback(
     (el: HTMLMediaElement | null): void => {
@@ -113,6 +207,7 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
     },
     [onPlayError]
   );
+  safePlayRef.current = safePlay;
 
   // 트랙 목록이 바뀌어 인덱스가 범위를 벗어나면 첫 트랙으로
   useEffect(() => {
@@ -127,6 +222,8 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
     setDuration(track?.durationSec ?? 0);
     setErrorKey('');
     setVideoMode(trackWantsVideoEl(track));
+    // 트랙이 바뀌면 blob: → 원본 폴백 기록 초기화(다시 돌아왔을 때도 1회 폴백 가능)
+    fallbackTriedRef.current = '';
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [track?.id, canUseVideo]);
 
@@ -138,8 +235,36 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
     prefetchTrackMedia(nextTrack);
   }, [index, tracks]);
 
+  /**
+   * 재생(▶) — PR #11: 오류 상태(`errorKey` 또는 `el.error`)에서 다시 누르면 자동 복구.
+   *  - `setErrorKey('')` → 현재 src 가 `blob:` 이고 원본 http(s) 주소가 있으면 원본으로 교체(아니면 동일 src 유지)
+   *  - src 가 아예 비었으면 재해석한 주소로 채운다 → (주소 교체 · `el.error` · src 없음일 때) `el.load()` → `el.playbackRate = rateRef.current` → `safePlay(el)`
+   */
   const play = useCallback(() => {
-    safePlay(mediaElRef.current);
+    const el = mediaElRef.current;
+    if (!el) return;
+    if (errorKeyRef.current || el.error) {
+      setErrorKey('');
+      const tr = tracksRef.current[indexRef.current];
+      const video = usingVideoRef.current;
+      const attrSrc = el.getAttribute('src') || '';
+      const curSrc = el.currentSrc || '';
+      let nextSrc = attrSrc;
+      if (!attrSrc) {
+        nextSrc = video ? tr?.videoSrc ?? '' : resolveAudioSrc(tr);
+      } else if (isBlobUrl(attrSrc) || isBlobUrl(curSrc)) {
+        nextSrc = tr ? toHttpUrl(video ? tr.videoSrc : tr.audioSrc) : '';
+      }
+      try {
+        if (nextSrc && nextSrc !== attrSrc) el.src = nextSrc;
+        // 주소 교체 · 실제 미디어 오류(el.error) · src 없음 — 이때만 재로딩(playbackBlocked 는 위치를 유지한 채 재생만)
+        if (nextSrc !== attrSrc || el.error || !attrSrc) el.load();
+        el.playbackRate = rateRef.current;
+      } catch {
+        /* ignore */
+      }
+    }
+    safePlay(el);
   }, [safePlay]);
 
   const pause = useCallback(() => {
@@ -379,6 +504,8 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
     const onPause = (): void => setIsPlaying(false);
     const onEnded = (): void => handleEndedRef.current();
     const onError = (): void => {
+      // PR #11 — blob: 소스 실패는 원본 HTTPS로 1회 자동 폴백(errorKey 유지 안 함), 아니면 오류 표시
+      if (tryBlobFallback(el)) return;
       setIsPlaying(false);
       setErrorKey('playerError');
     };
