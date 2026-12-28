@@ -1,11 +1,13 @@
 /**
- * mediaCache — 《Daily Music Player》 PR #7 미디어 IndexedDB 캐시 (`dmp_media_cache_v1`)
+ * mediaCache — 《Daily Music Player》 PR #7 · PR #9 미디어 IndexedDB 캐시 (`dmp_media_cache_v1`)
  *
- *  · 목적: 오디오/자켓을 한 번 받아 두고, 트랙 전환·반복 재생 때 네트워크 없이
- *          메모리 Object URL 로 0초대 전환(iOS Safari 연속 재생의 `NotAllowedError` 완화와 짝).
- *  · DB    : `dmp_media_cache_v1` (version 1) · object store `media` (`keyPath: 'key'`, index `lastUsedAt`)
- *  · 키    : `${track.source}:${track.id}|${track.updatedAt ?? ''}|${kind}` (`kind: 'audio' | 'jacket'`)
+ *  · 목적: 오디오 · 자켓 · 가사(lrc)를 한 번 받아 두고, 트랙 전환·반복 재생 때 네트워크 없이
+ *          메모리 Object URL(오디오/자켓) · 텍스트(가사)로 즉시 전환(iOS Safari 연속 재생의 `NotAllowedError` 완화와 짝).
+ *  · DB    : `dmp_media_cache_v1` (version 1 — PR #9 도 DB 이름·버전 그대로, 기존 audio/jacket 캐시 보존)
+ *            object store `media` (`keyPath: 'key'`, index `lastUsedAt`)
+ *  · 키    : `${track.source}:${track.id}|${track.updatedAt ?? ''}|${kind}` (`kind: 'audio' | 'jacket' | 'lrc'`)
  *  · 값    : `{ key, trackId, kind, blob, size, contentType, lastUsedAt }`
+ *            (`lrc` 는 `text/plain; charset=utf-8` Blob · URL 기반 가사 `track.lrcUrl` 만 저장 · 인라인 `lrcText` 는 저장 안 함)
  *  · 용량  : 최대 150 MB — 초과 시 `lastUsedAt` 오래된 순 LRU 삭제
  *  · 안전  : IndexedDB 불가 · 프라이빗 모드 · CORS · 네트워크 오류는 모두 조용히 원본 URL 폴백.
  *            `blob:` · `data:` URL 은 다시 fetch 하지 않고 그대로 반환(비공개 트랙 인증 Blob 보호).
@@ -18,7 +20,9 @@ export const MEDIA_CACHE_STORE = 'media';
 export const MEDIA_CACHE_INDEX = 'lastUsedAt';
 export const MAX_CACHE_BYTES = 150 * 1024 * 1024;
 
-export type MediaCacheKind = 'audio' | 'jacket';
+export type MediaCacheKind = 'audio' | 'jacket' | 'lrc';
+/** lrc 가사 Blob 저장 contentType */
+export const LRC_CONTENT_TYPE = 'text/plain; charset=utf-8';
 
 export interface MediaCacheRecord {
   key: string;
@@ -46,9 +50,16 @@ function isInlineOrBlobUrl(url: string): boolean {
  * ------------------------------------------------------------------ */
 
 const objectUrls = new Map<string, { url: string; trackId: string }>();
+/** lrc 가사 텍스트 메모리 맵 — 같은 트랙 가사를 Object URL / IndexedDB 재조회 없이 즉시 재사용 */
+const lrcTexts = new Map<string, { text: string; trackId: string }>();
 
 export function peekCachedMediaUrl(key: string): string | null {
   return objectUrls.get(key)?.url ?? null;
+}
+
+/** lrc 가사 텍스트 동기 lookup(메모리 맵 전용) — 없으면 null */
+export function peekCachedLrcText(key: string): string | null {
+  return lrcTexts.get(key)?.text ?? null;
 }
 
 function rememberObjectUrl(key: string, trackId: string, url: string): string {
@@ -214,7 +225,10 @@ async function enforceCap(db: IDBDatabase): Promise<void> {
       total -= recordBytes(rec);
     }
     await idbDeleteMany(db, drop);
-    for (const k of drop) revokeObjectUrl(k);
+    for (const k of drop) {
+      revokeObjectUrl(k);
+      lrcTexts.delete(k);
+    }
   } catch {
     /* ignore */
   }
@@ -289,7 +303,10 @@ export function fetchAndCacheMedia(key: string, trackId: string, kind: MediaCach
         return url;
       }
       if (!blob || blob.size <= 0) return url;
-      const contentType = blob.type || res.headers.get('content-type') || (kind === 'audio' ? 'audio/mpeg' : 'image/*');
+      const contentType =
+        blob.type ||
+        res.headers.get('content-type') ||
+        (kind === 'audio' ? 'audio/mpeg' : kind === 'jacket' ? 'image/*' : LRC_CONTENT_TYPE);
       let objUrl: string;
       try {
         objUrl = URL.createObjectURL(blob);
@@ -326,8 +343,114 @@ export function fetchAndCacheMedia(key: string, trackId: string, kind: MediaCach
   return job;
 }
 
+/* ------------------------------------------------------------------ *
+ * lrc 가사 캐시 (PR #9) — `kind: 'lrc'` · `text/plain; charset=utf-8` Blob
+ *  · URL 기반 가사(`track.lrcUrl`)만 저장한다. 인라인 `track.lrcText` 는 useLyrics 가 즉시 파싱해 표시(중복 저장 안 함).
+ * ------------------------------------------------------------------ */
+
+const inflightLrc = new Map<string, Promise<string | null>>();
+
+async function fetchLrcText(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url);
+    if (!res || !res.ok) return null;
+    const text = await res.text();
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * 조용한 백그라운드 프리페치 — 오디오 · 자켓 대상, 에러 무시.
+ * 캐시된 lrc 가사 텍스트 조회(네트워크 없음) — 메모리 맵 → IndexedDB(`kind: 'lrc'`) 순.
+ * 캐시에 없거나 `blob:` · `data:` URL 이면 null.
+ */
+export async function getCachedLrcText(track: Track | null | undefined): Promise<string | null> {
+  if (!track || !track.lrcUrl || isInlineOrBlobUrl(track.lrcUrl)) return null;
+  const key = mediaCacheKey(track, 'lrc');
+  const mem = lrcTexts.get(key);
+  if (mem) {
+    void openDb().then((db) => (db ? idbTouch(db, key) : undefined));
+    return mem.text;
+  }
+  const db = await openDb();
+  if (!db) return null;
+  const rec = await idbGet(db, key);
+  if (!rec || !rec.blob) return null;
+  try {
+    const text = await rec.blob.text();
+    if (!text) return null;
+    lrcTexts.set(key, { text, trackId: track.id });
+    void idbTouch(db, key);
+    return text;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * lrc 가사 로드 — 메모리 → IndexedDB 히트 시 네트워크 재요청 0회로 즉시 반환.
+ * 없으면 fetch → `text/plain; charset=utf-8` Blob 저장 후 텍스트 반환.
+ * 실패(오프라인 · CORS · IndexedDB 불가) 시 null(호출부가 빈 가사 폴백 · 예외 없음).
+ */
+export function fetchAndCacheLrc(track: Track | null | undefined): Promise<string | null> {
+  if (!track || !track.lrcUrl) return Promise.resolve(null);
+  const url = track.lrcUrl;
+  if (isInlineOrBlobUrl(url)) return fetchLrcText(url);
+  const key = mediaCacheKey(track, 'lrc');
+  const running = inflightLrc.get(key);
+  if (running) return running;
+  const job = (async (): Promise<string | null> => {
+    try {
+      const cached = await getCachedLrcText(track);
+      if (cached != null) return cached;
+      let res: Response;
+      try {
+        res = await fetch(url);
+      } catch {
+        return null;
+      }
+      if (!res || !res.ok) return null;
+      let text: string;
+      try {
+        text = await res.text();
+      } catch {
+        return null;
+      }
+      if (!text) return null;
+      lrcTexts.set(key, { text, trackId: track.id });
+      try {
+        const db = await openDb();
+        if (db) {
+          const blob = new Blob([text], { type: LRC_CONTENT_TYPE });
+          const record: MediaCacheRecord = {
+            key,
+            trackId: track.id,
+            kind: 'lrc',
+            blob,
+            size: blob.size,
+            contentType: LRC_CONTENT_TYPE,
+            lastUsedAt: Date.now(),
+          };
+          await idbPut(db, record);
+          await enforceCap(db);
+        }
+      } catch {
+        /* IndexedDB 실패해도 이번 세션 메모리 텍스트로 계속 표시 */
+      }
+      return text;
+    } catch {
+      return null;
+    } finally {
+      inflightLrc.delete(key);
+    }
+  })();
+  inflightLrc.set(key, job);
+  return job;
+}
+
+/**
+ * 조용한 백그라운드 프리페치 — 오디오 · 자켓 · lrc 3종 대상, 에러 무시.
  * 비공개 인증 `blob:` · `data:` URL 은 저장 제외.
  */
 export function prefetchTrackMedia(track: Track | null | undefined): void {
@@ -335,10 +458,16 @@ export function prefetchTrackMedia(track: Track | null | undefined): void {
   const targets: Array<[MediaCacheKind, string]> = [
     ['audio', track.audioSrc || ''],
     ['jacket', track.jacketSrc || ''],
+    ['lrc', track.lrcUrl || ''],
   ];
   for (const [kind, url] of targets) {
     if (!url || isInlineOrBlobUrl(url)) continue;
     const key = mediaCacheKey(track, kind);
+    if (kind === 'lrc') {
+      if (lrcTexts.has(key) || inflightLrc.has(key)) continue;
+      void fetchAndCacheLrc(track).catch(() => undefined);
+      continue;
+    }
     if (objectUrls.has(key) || inflight.has(key)) continue;
     void fetchAndCacheMedia(key, track.id, kind, url).catch(() => undefined);
   }
@@ -350,6 +479,9 @@ export async function evictTrackMedia(trackId: string): Promise<void> {
   try {
     for (const [key, meta] of Array.from(objectUrls.entries())) {
       if (meta.trackId === trackId) revokeObjectUrl(key);
+    }
+    for (const [key, meta] of Array.from(lrcTexts.entries())) {
+      if (meta.trackId === trackId) lrcTexts.delete(key);
     }
     const db = await openDb();
     if (!db) return;
