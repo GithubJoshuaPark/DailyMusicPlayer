@@ -43,7 +43,8 @@ export const JACKET_INPUT_MAX_BYTES = 10 * 1024 * 1024;
 export const LRC_MAX_BYTES = 64 * 1024;
 
 const CALL_TIMEOUT_MS = 30000;
-const UPLOAD_TIMEOUT_MS = 120000;
+/** PR #13 — 5MB 이하 대용량 MP3 업로드가 120초에 자주 걸려 실패 → 300초(5분)로 완화 (5MB 파일 제한은 그대로) */
+const UPLOAD_TIMEOUT_MS = 300000;
 
 type FileLike = { name: string; size: number; type?: string };
 

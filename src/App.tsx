@@ -68,6 +68,8 @@ export default function App() {
   const auth = useAuth();
 
   const [remoteTracks, setRemoteTracks] = useState<Track[]>([]);
+  /** PR #13 — Firestore 첫 조회가 실제 결과(성공 · 0건 · 실패/오프라인)를 돌려주기 전까지는 로컬 샘플 트랙을 노출/선로딩하지 않는다 */
+  const [initialLoadDone, setInitialLoadDone] = useState(false);
   const [mediaResolved, setMediaResolved] = useState<Record<string, ResolvedMedia>>({});
   const [sheet, setSheet] = useState<SheetKind | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -96,6 +98,9 @@ export default function App() {
 
   // Firestore `tracks` 조회 — Auth 상태가 확정된 뒤(로그인 시 내 비공개 곡 포함) 한 번.
   // 규칙 오류/오프라인이면 조용히 실패하고 로컬 샘플 트랙 유지(콘솔 에러 없음).
+  // PR #13 — 조회 결과가 오기 전에는 `initialLoadDone=false` 로 tracks 를 비워 둔다: 샘플 MP3 를 <audio src> 에
+  // 먼저 걸었다가 공개 곡 도착 시 중단(ERR_ABORTED)시키는 선로딩 트래픽을 없앤다. 실제로 실패 · 오프라인 · 0건일 때만
+  // 기존처럼 로컬 샘플 트랙으로 폴백한다.
   const authReady = auth.ready;
   const authUid = auth.user?.uid ?? null;
   useEffect(() => {
@@ -105,6 +110,7 @@ export default function App() {
       void fetchTracksFromFirestore(authUid).then((res) => {
         if (!alive) return;
         if (res.status === 'ok' || res.status === 'empty') setRemoteTracks(res.tracks);
+        setInitialLoadDone(true);
       });
     }, 300);
     return () => {
@@ -113,8 +119,11 @@ export default function App() {
     };
   }, [authReady, authUid]);
 
-  const tracks = useMemo(() => (remoteTracks.length ? remoteTracks : SAMPLE_TRACKS), [remoteTracks]);
-  const trackSource: 'sample' | 'firestore' = remoteTracks.length ? 'firestore' : 'sample';
+  const tracks = useMemo(
+    () => (initialLoadDone ? (remoteTracks.length ? remoteTracks : SAMPLE_TRACKS) : []),
+    [initialLoadDone, remoteTracks]
+  );
+  const trackSource: 'sample' | 'firestore' = initialLoadDone && !remoteTracks.length ? 'sample' : 'firestore';
   const playableTracks = useMemo(() => tracks.map((tr) => applyResolvedMedia(tr, mediaResolved[tr.id])), [tracks, mediaResolved]);
   const player = useMusicPlayer(playableTracks);
   /** PR #12 — 현재 곡의 자켓 isDark (Firestore 값 또는 로컬 폴백 분석 결과, 미상이면 null) */
