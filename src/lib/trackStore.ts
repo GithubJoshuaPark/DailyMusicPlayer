@@ -36,7 +36,7 @@ import type {
 export const TRACK_TITLE_MAX = 120;
 export const TRACK_ARTIST_MAX = 80;
 export const TRACK_MEMO_MAX = 2000;
-export const MEDIA_MAX_BYTES = 20 * 1024 * 1024;
+export const MEDIA_MAX_BYTES = 5 * 1024 * 1024;
 export const JACKET_MAX_BYTES = 2 * 1024 * 1024;
 /** PR #8 — 압축 전 원본 자켓 선택 한도(10MB). 최종 업로드 파일은 반드시 `JACKET_MAX_BYTES`(2MB) 이하 */
 export const JACKET_INPUT_MAX_BYTES = 10 * 1024 * 1024;
