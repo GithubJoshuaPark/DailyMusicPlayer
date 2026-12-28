@@ -94,6 +94,8 @@ export interface MusicPlayerApi {
   usingVideo: boolean;
   canUseVideo: boolean;
   errorKey: string;
+  /** PR #12 — `ended`(finished) 이벤트 횟수 — 곡 종료 후 동적 테마 재적용 트리거 */
+  endedCount: number;
   mediaRef: (el: HTMLMediaElement | null) => void;
   play: () => void;
   pause: () => void;
@@ -117,6 +119,8 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
   const [rate, setRate] = useState<PlaybackRate>(1);
   const [videoMode, setVideoMode] = useState(false);
   const [errorKey, setErrorKey] = useState('');
+  /** PR #12 — ended(finished) 횟수 */
+  const [endedCount, setEndedCount] = useState(0);
 
   const mediaElRef = useRef<HTMLMediaElement | null>(null);
   const pendingAutoplayRef = useRef(false);
@@ -424,6 +428,7 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
 
   // ended — repeat one · 다음 곡 · repeat all 모두 **이 이벤트 안에서 동기적으로** 다음 재생을 시작한다.
   handleEndedRef.current = () => {
+    setEndedCount((n) => n + 1);
     const list = tracksRef.current;
     const i = indexRef.current;
     const el = mediaElRef.current;
@@ -566,6 +571,7 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
       usingVideo,
       canUseVideo,
       errorKey,
+      endedCount,
       mediaRef,
       play,
       pause,
@@ -578,6 +584,6 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
       cycleRate,
       toggleVideoMode,
     }),
-    [track, index, isPlaying, currentTime, duration, repeat, rate, usingVideo, canUseVideo, errorKey, mediaRef, play, pause, togglePlay, next, prev, seek, selectTrack, cycleRepeat, cycleRate, toggleVideoMode]
+    [track, index, isPlaying, currentTime, duration, repeat, rate, usingVideo, canUseVideo, errorKey, endedCount, mediaRef, play, pause, togglePlay, next, prev, seek, selectTrack, cycleRepeat, cycleRate, toggleVideoMode]
   );
 }

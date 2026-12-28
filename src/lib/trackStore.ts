@@ -283,6 +283,8 @@ export type UploadProgressFn = (stage: UploadStage, status: UploadStageStatus) =
 
 export interface UploadTrackInput extends UploadFormValues {
   user: AuthUser;
+  /** PR #12 — 자켓 WCAG 상대 휘도(<0.45) 분석 결과. boolean 이면 `tracks/{id}.isDark` 로 저장 */
+  jacketIsDark?: boolean;
   onProgress?: UploadProgressFn;
 }
 
@@ -460,6 +462,8 @@ export async function uploadTrack(input: UploadTrackInput): Promise<UploadTrackR
     if (typeof durationSec === 'number') docData.durationSec = durationSec;
     if (mediaKind.mediaType === 'video') docData.videoUrl = mediaUrl;
     if (jacketUrl) docData.jacketUrl = jacketUrl;
+    /* PR #12 — 자켓 isDark 는 선택 필드(boolean)일 때만 저장 · firestore.rules 변경 0건(유연 스키마) */
+    if (typeof input.jacketIsDark === 'boolean') docData.isDark = input.jacketIsDark;
     if (lrcText) {
       docData.lrc = lrcText;
       if (lrcUrl) docData.lrcUrl = lrcUrl;
@@ -495,6 +499,7 @@ export async function uploadTrack(input: UploadTrackInput): Promise<UploadTrackR
     visibility,
     mediaType: mediaKind.mediaType,
     memo: memo || undefined,
+    isDark: typeof input.jacketIsDark === 'boolean' ? input.jacketIsDark : undefined,
     storagePaths: paths,
   };
   return { track };

@@ -551,6 +551,7 @@ export function docToTrack(id: string, d: Record<string, unknown>): Track | null
     visibility,
     mediaType,
     memo: str(d.memo) || undefined,
+    isDark: typeof d.isDark === 'boolean' ? d.isDark : undefined,
     storagePaths,
   };
 }

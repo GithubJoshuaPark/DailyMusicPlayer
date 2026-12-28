@@ -32,6 +32,7 @@ import {
   type UploadStageStatus,
 } from '../lib/trackStore';
 import { compressJacketImage, compressedInfo, type JacketCompressionInfo } from '../lib/imageCompress';
+import { analyzeJacketIsDark, type JacketThemeResult } from '../lib/jacketTheme';
 import { BottomSheet } from './BottomSheet';
 import { Icon } from './Icons';
 
@@ -76,6 +77,8 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
   const [jacketFile, setJacketFile] = useState<File | null>(null);
   const [jacketInfo, setJacketInfo] = useState<JacketCompressionInfo | null>(null);
   const [jacketCompressing, setJacketCompressing] = useState(false);
+  /** PR #12 — 자켓 WCAG 상대 휘도 분석 결과(`🌙 다크` / `☀️ 라이트` 배지 · isDark 저장) */
+  const [jacketTheme, setJacketTheme] = useState<JacketThemeResult | null>(null);
   const [lrcFile, setLrcFile] = useState<File | null>(null);
   const [errorKey, setErrorKey] = useState('');
   const [busy, setBusy] = useState(false);
@@ -103,6 +106,7 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
     setJacketFile(null);
     setJacketInfo(null);
     setJacketCompressing(false);
+    setJacketTheme(null);
     setLrcFile(null);
     setErrorKey('');
     setBusy(false);
@@ -129,6 +133,7 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
     setJacketSource(file);
     setJacketInfo(null);
     setJacketCompressing(false);
+    setJacketTheme(null);
     if (!file) {
       setJacketFile(null);
       setErrorKey('');
@@ -144,6 +149,11 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
     setJacketFile(null);
     setErrorKey('');
     setJacketCompressing(true);
+    /* PR #12 — WebP 압축과 함께 자켓 밝기(isDark) 분석을 병렬 실행(실패 시 null → 배지 없음 · 기존 테마 유지) */
+    void analyzeJacketIsDark(file).then((res) => {
+      if (jacketJobRef.current !== job) return;
+      setJacketTheme(res);
+    });
     void compressJacketImage(file).then(
       (out) => {
         if (jacketJobRef.current !== job) return;
@@ -178,6 +188,7 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
       return;
     }
     const values: UploadFormValues = { title, artist, memo, visibility, mediaFile, jacketFile, lrcFile };
+    const jacketIsDark = typeof jacketTheme?.isDark === 'boolean' ? jacketTheme.isDark : undefined;
     /* 원본 자켓이 선택 단계에서 거절된 경우(타입 · 10MB 초과) 그 오류를 먼저 보여 준다 — 아니면 압축 결과(≤2MB)를 검증 */
     const invalid = (jacketSource ? validateJacketSourceFile(jacketSource) : null) ?? validateUploadForm(values);
     if (invalid) {
@@ -192,6 +203,7 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
       const res = await uploadTrack({
         ...values,
         user,
+        jacketIsDark,
         onProgress: (stage, status) => {
           setProgress((prev) => ({ ...prev, [stage]: status }));
         },
@@ -415,6 +427,16 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
               >
                 {jacketNameText}
               </span>
+              {jacketTheme && (
+                <span
+                  className="jacket-theme-badge"
+                  data-testid="upload-jacket-theme-badge"
+                  data-theme-kind={jacketTheme.isDark ? 'dark' : 'light'}
+                  data-luminance={jacketTheme.luminance.toFixed(4)}
+                >
+                  {t(jacketTheme.isDark ? 'jacketThemeDark' : 'jacketThemeLight')}
+                </span>
+              )}
             </div>
             <span className="upload-hint" data-testid="upload-jacket-hint">
               {t('uploadJacketHint', { mb: Math.round(JACKET_INPUT_MAX_BYTES / (1024 * 1024)) })}

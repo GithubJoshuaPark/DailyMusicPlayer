@@ -65,6 +65,8 @@ export interface Track {
   mediaType?: MediaType;
   /** Firestore `tracks/{docId}.memo` — 원곡 작성자가 남기는 메모 (≤2,000자) */
   memo?: string;
+  /** PR #12 — 자켓 WCAG 상대 휘도 < 0.45 → true(다크 테마) · 미분석 기존 트랙은 undefined */
+  isDark?: boolean;
   /** 업로드한 Storage 객체 경로 */
   storagePaths?: TrackStoragePaths;
 }

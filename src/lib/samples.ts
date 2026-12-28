@@ -26,6 +26,8 @@ export const SAMPLE_TRACKS: Track[] = [
     lrcUrl: withBase('samples/lyrics/john5-24-v4.lrc'),
     durationSec: 152.568,
     source: 'sample',
+    /* PR #12 — john5-24-v4.webp WCAG 상대 휘도 실측 0.7748 (>= 0.45) → 밝은 자켓 */
+    isDark: false,
   },
 ];
 

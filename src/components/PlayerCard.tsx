@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import type { MusicPlayerApi } from '../hooks/useMusicPlayer';
 import { formatTime } from '../lib/lrc';
 import type { RepeatMode } from '../types/dmp';
@@ -34,6 +35,31 @@ export function PlayerCard({ player, t, onCycleRepeat, onCycleRate }: PlayerCard
   // 자켓이 없거나 영상 재생 중(usingVideo)이면 기존 유리 카드 + 정사각 액자 레이아웃 그대로.
   const hasJacketBg = !!(track && track.jacketSrc && !usingVideo);
 
+  /* PR #12 — 자켓 이미지가 바뀔 때 이전 자켓 fade-out + 새 자켓 fade-in (0.65s 크로스페이드) */
+  const activeJacket = hasJacketBg && track ? track.jacketSrc : '';
+  const [prevJacket, setPrevJacket] = useState<string | null>(null);
+  const [jacketFadeSeq, setJacketFadeSeq] = useState(0);
+  const [jacketFading, setJacketFading] = useState(false);
+  const prevJacketRef = useRef(activeJacket);
+  useEffect(() => {
+    const prev = prevJacketRef.current;
+    if (prev === activeJacket) return undefined;
+    prevJacketRef.current = activeJacket;
+    if (prev && activeJacket) {
+      setPrevJacket(prev);
+      setJacketFadeSeq((n) => n + 1);
+      setJacketFading(true);
+      const timer = window.setTimeout(() => {
+        setPrevJacket(null);
+        setJacketFading(false);
+      }, 700);
+      return () => window.clearTimeout(timer);
+    }
+    setPrevJacket(null);
+    setJacketFading(false);
+    return undefined;
+  }, [activeJacket]);
+
   return (
     <section
       className={`player glass${hasJacketBg ? ' has-jacket-bg' : ''}`}
@@ -44,9 +70,21 @@ export function PlayerCard({ player, t, onCycleRepeat, onCycleRate }: PlayerCard
     >
       {hasJacketBg && track ? (
         <>
+          {prevJacket && prevJacket !== track.jacketSrc && (
+            <img
+              className="player-bg-img is-leaving"
+              data-testid="jacket-img-prev"
+              src={prevJacket}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+            />
+          )}
           <img
-            className="player-bg-img"
+            key={`${track.jacketSrc}:${jacketFadeSeq}`}
+            className={`player-bg-img${jacketFading ? ' is-entering' : ''}`}
             data-testid="jacket-img"
+            data-fade={jacketFading ? 'in' : 'idle'}
             src={track.jacketSrc}
             alt={t('jacketAlt', { title: track.title })}
             draggable={false}

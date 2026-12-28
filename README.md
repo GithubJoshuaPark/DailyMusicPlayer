@@ -5,7 +5,9 @@
 - 라이브: https://githubjoshuapark.github.io/DailyMusicPlayer/
 - 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR)
 
-## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11)
+## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11 · PR #12)
+
+- 🌗 **곡별 자켓 동적 테마 + Fade-in/Fade-out(PR #12)** — 자켓의 WCAG 상대 휘도를 `64×64` 캔버스로 분석해 `luminance < 0.45 → isDark: true` 로 판정합니다 · 곡 선택(대기) · `play` · `finished(ended)` 때마다 그 곡의 자켓에 맞춰 라이트 ↔ 다크를 부드럽게 자동 전환합니다(`.theme-fade-layer` 배경 그라디언트 크로스페이드 + `0.65s cubic-bezier(0.22,1,0.36,1)` 표면 전환 · `.player-bg-img` 이전 자켓 `is-leaving` fade-out + 새 자켓 `is-entering` fade-in keyframes · `prefers-reduced-motion` 존중) · 헤더 🌙/☀️ 또는 더보기 테마 버튼으로 직접 토글하면 **현재 곡에 한해 수동 값 우선**(자동 전환은 `localStorage` 기본 테마를 덮어쓰지 않음)하고 다음 곡에서 다시 자동 매칭합니다 · 더보기 `자켓 테마 자동 전환` 스위치(기본 ON · `daily-music-player:auto-jacket-theme`)로 OFF 하면 곡이 바뀌어도 테마를 고정합니다 · `track.isDark` 가 없는 기존 트랙은 자켓을 1회 로컬 분석해 폴백하고 실패 시 기존 테마를 유지합니다 · 업로드 시 자켓을 고르면 압축과 함께 분석해 미리보기 표시줄에 `🌙 다크` / `☀️ 라이트` 배지를 보여 주고 `tracks/{id}.isDark`(boolean · 자켓 없으면 생략 · `firestore.rules` 변경 0)로 저장합니다 · i18n v7(248키 × ko/en/ja)
 
 - 🔁 **전체 반복 `blob:` 폴백·복구(PR #11)** — 공개 `http(s)` 트랙(샘플·공개 업로드)은 온라인일 때 **원본 HTTPS 우선** 재생(IndexedDB `blob:` 캐시는 `navigator.onLine === false` 오프라인일 때만 우선 · `prefetchTrackMedia` 오디오·자켓·lrc 3종 캐시는 그대로 유지) · `blob:` 소스 재생 실패(`error` / `play()` 거부) 시 원본 https 주소로 **1회 자동 폴백**(무한 루프 방지 `fallbackTriedRef` · `errorKey` 해제 · 오디오뿐 아니라 `usingVideo` 의 `videoSrc` 도 동일) · 오류 상태에서 ▶를 다시 누르면 `errorKey` 를 지우고 `blob:` 이면 원본 주소로 교체 → `load()` → `play()` 로 자동 복구 · 비공개 트랙(인증 `blob:`)은 기존 그대로
 
@@ -35,7 +37,7 @@
 ### 첫 실행 샘플 트랙
 
 **《건너온 아침》 v4** (John 5:24 · 2026-12-27 · 2분 32초) — `public/samples/`
-- `audio/john5-24-v4.mp3` · `jackets/john5-24-v4.webp` (1024×1024) · `lyrics/john5-24-v4.lrc` (28줄)
+- `audio/john5-24-v4.mp3` · `jackets/john5-24-v4.webp` (1024×1024 · `isDark: false` 실측 휘도 0.7748) · `lyrics/john5-24-v4.lrc` (28줄)
 
 ## 시작하기
 
@@ -55,7 +57,7 @@ npm run preview    # dist 미리보기
 
 ## Firebase 백엔드 문서 약속 (HQ PR #52 규칙 정본)
 
-- `tracks/{trackId}` 필수: `authorUid` · `title`(1~120자) · `visibility`(`public|private`) · `mediaType`(`audio|video`) · `createdAt`(`serverTimestamp()`) / 선택: `memo`(≤2,000자) · `durationSec` · `artist` · `album` · `audioUrl` · `videoUrl` · `jacketUrl` · `lrc` · `lrcUrl` · `storagePaths`
+- `tracks/{trackId}` 필수: `authorUid` · `title`(1~120자) · `visibility`(`public|private`) · `mediaType`(`audio|video`) · `createdAt`(`serverTimestamp()`) / 선택: `memo`(≤2,000자) · `durationSec` · `artist` · `album` · `audioUrl` · `videoUrl` · `jacketUrl` · `lrc` · `lrcUrl` · `storagePaths` · `isDark`(PR #12 · boolean · 기존 3곡 백필 완료)
 - `tracks/{trackId}/comments/{commentId}` 정확히 5필드: `authorUid` · `author`(1~30자) · `body`(1~1,000자) · `createdAt` · `updatedAt`
 - Callable(`asia-northeast3`): `createTrackUploadUrl` · `updateTrackVisibility` · `deleteTrackMedia` (+ 트리거 `onTrackDeleted`) · Storage `music/{uid}/{trackId}/{fileName}`
 
