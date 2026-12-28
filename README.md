@@ -5,7 +5,9 @@
 - 라이브: https://githubjoshuapark.github.io/DailyMusicPlayer/
 - 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR)
 
-## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10)
+## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11)
+
+- 🔁 **전체 반복 `blob:` 폴백·복구(PR #11)** — 공개 `http(s)` 트랙(샘플·공개 업로드)은 온라인일 때 **원본 HTTPS 우선** 재생(IndexedDB `blob:` 캐시는 `navigator.onLine === false` 오프라인일 때만 우선 · `prefetchTrackMedia` 오디오·자켓·lrc 3종 캐시는 그대로 유지) · `blob:` 소스 재생 실패(`error` / `play()` 거부) 시 원본 https 주소로 **1회 자동 폴백**(무한 루프 방지 `fallbackTriedRef` · `errorKey` 해제 · 오디오뿐 아니라 `usingVideo` 의 `videoSrc` 도 동일) · 오류 상태에서 ▶를 다시 누르면 `errorKey` 를 지우고 `blob:` 이면 원본 주소로 교체 → `load()` → `play()` 로 자동 복구 · 비공개 트랙(인증 `blob:`)은 기존 그대로
 
 - 📦 **미디어 업로드 5MB 제한(PR #10)** — 음악·영상 파일(MP3 · M4A · MP4 · WebM)은 **최대 5MB** 이하만 올릴 수 있습니다 · 업로드 시트 힌트 `최대 5MB` · 5MB를 넘으면 `uploadErrMediaSize` 안내(5MB 정확히는 통과, 5MB + 1B부터 차단)
 
@@ -13,7 +15,7 @@
 
 - 🗜️ **자켓 이미지 WebP 자동 압축(PR #8)** — 자켓을 고르면 브라우저에서 긴 변 1024px 이하로 비율 유지 리사이즈 후 WebP(q=0.82)로 자동 압축해 업로드합니다 · 이미 가벼운 WebP(≤150KB · ≤1024px)는 그대로, WebP 인코딩 미지원·결과가 더 크면 원본 유지 안전 폴백 · 원본 ≤10MB 까지 선택 가능, 최종 업로드 파일은 2MB 이하 검증 · 표시줄에 `이름 · 원본 크기 → 압축 크기`
 
-- 💾 **IndexedDB 미디어 캐시 + iOS 연속 재생(PR #7)** — 오디오·자켓·가사를 IndexedDB `dmp_media_cache_v1`(object store `media` · 최대 150MB · 오래된 순 LRU 삭제)에 저장하고 다음 트랙을 미리 받아 둡니다 · 트랙 전환(`goTo`)·`ended`(한 곡/전체 반복)에서 캐시된 Blob Object URL 로 **같은 `<audio>` 요소를 끊김 없이 동기 전환**해 iOS Safari `NotAllowedError`(재생 차단)를 근본 수정 · `<audio>` 는 항상 마운트 유지(`playsInline`) · IndexedDB 불가·CORS·네트워크 오류는 원본 URL 로 조용히 폴백 · 비공개 `blob:` URL 은 캐시하지 않음 · 트랙 삭제/공개 범위 변경 시 캐시 정리
+- 💾 **IndexedDB 미디어 캐시 + iOS 연속 재생(PR #7)** — 오디오·자켓·가사를 IndexedDB `dmp_media_cache_v1`(object store `media` · 최대 150MB · 오래된 순 LRU 삭제)에 저장하고 다음 트랙을 미리 받아 둡니다 · 트랙 전환(`goTo`)·`ended`(한 곡/전체 반복)에서 캐시된 Blob Object URL 로 **같은 `<audio>` 요소를 끊김 없이 동기 전환**해 iOS Safari `NotAllowedError`(재생 차단)를 근본 수정(PR #11 부터 온라인 공개 트랙은 원본 HTTPS 우선 — `blob:` 재생은 오프라인·비공개 트랙에서만) · `<audio>` 는 항상 마운트 유지(`playsInline`) · IndexedDB 불가·CORS·네트워크 오류는 원본 URL 로 조용히 폴백 · 비공개 `blob:` URL 은 캐시하지 않음 · 트랙 삭제/공개 범위 변경 시 캐시 정리
 
 - 🖼️ **자켓 풀블리드 + 투명 유리판(PR #5 · 투명도 PR #6)** — 자켓이 있으면 정사각 액자를 걷어내고 카드 전체를 자켓 이미지(`cover · center`)로 꽉 채웁니다 · 검정 스크림 없이 상단은 자켓이 맑게 보이고, 트랙 정보·시크바·컨트롤은 카드 안쪽 반투명 프로스트 유리판(라이트 `0.42` / 다크 `0.36` · `blur(12px) saturate(135%)`)에 담습니다 · 재생 중 은은한 breathing(`prefers-reduced-motion` 존중) · 자켓이 없거나 트랙에 MP4(`videoSrc`)가 있으면 기존 정사각 자켓 스테이지/영상 영역 그대로(`🎬 영상 보기 ↔ 🖼️ 자켓 보기`, 같은 재생 위치 유지)
 - 🎵 **플레이어** — 재생/일시정지 · 이전/다음 · 진행 시크바(현재/전체 시간) · 반복 모드(`반복 끔 → 한 곡 반복 → 전체 반복`) · 재생 속도(`0.8× → 1× → 1.25×`)
