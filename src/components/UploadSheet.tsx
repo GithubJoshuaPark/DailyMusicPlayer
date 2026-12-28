@@ -4,7 +4,7 @@
  *  · 로그인(이메일 인증 완료/Google) 사용자 전용 — 비로그인 상태면 로그인 안내를 보여 준다.
  *  · 입력: 제목(필수 1~120자) · 아티스트/출처(선택) · 메모(선택 ≤2,000자) ·
  *          공개 범위(모두보기 public / 나만보기 private · 기본 private) ·
- *          음악/영상 파일(MP3/M4A/MP4/WebM ≤20MB · 필수) · 자켓 이미지(WebP/JPG/PNG · 선택 · 원본 ≤10MB → 클라이언트 WebP 자동 압축 ≤2MB · PR #8) · 가사 .lrc / .txt(≤64KB · 선택)
+ *          음악/영상 파일(MP3/M4A/MP4/WebM ≤5MB · 필수) · 자켓 이미지(WebP/JPG/PNG · 선택 · 원본 ≤10MB → 클라이언트 WebP 자동 압축 ≤2MB · PR #8) · 가사 .lrc / .txt(≤64KB · 선택)
  *  · 진행: createTrackUploadUrl → PUT (미디어 · 자켓 · 가사) → tracks/{trackId} setDoc → onUploaded(track)
  *  · 자켓 선택 시 `compressJacketImage()` 로 비동기 압축(1024px · q=0.82). 압축 중에는 표시줄에 `원본크기 → 압축 중…`, 완료 후 `이름 · 원본크기 → 압축크기`.
  */
