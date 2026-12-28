@@ -55,6 +55,16 @@
   --shadow-sm: 0 6px 16px rgba(71, 75, 107, 0.12);
   --shadow-lg: 0 26px 60px rgba(30, 32, 60, 0.28);
   --jacket-shadow: 0 20px 38px rgba(71, 75, 107, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+
+  /* PR #12 — 테마 전환 크로스페이드 (0.55s~0.75s) */
+  --theme-fade: 0.65s;
+  --theme-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --bg-grad-light: radial-gradient(900px 520px at 10% -8%, #fff9ec 0%, rgba(255, 249, 236, 0) 62%),
+    radial-gradient(760px 520px at 100% 28%, rgba(214, 196, 255, 0.34) 0%, rgba(214, 196, 255, 0) 64%),
+    linear-gradient(180deg, #f8f2e6 0%, #f0e2ca 100%);
+  --bg-grad-dark: radial-gradient(820px 520px at 88% -10%, rgba(243, 197, 111, 0.2) 0%, rgba(243, 197, 111, 0) 62%),
+    radial-gradient(700px 520px at -6% 34%, rgba(110, 120, 214, 0.24) 0%, rgba(110, 120, 214, 0) 64%),
+    linear-gradient(180deg, #151833 0%, #0a0c19 100%);
 }
 
 html[data-theme='dark'] {
@@ -102,6 +112,7 @@ html {
   background: var(--bg);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  transition: background-color var(--theme-fade) var(--theme-ease), color var(--theme-fade) var(--theme-ease);
 }
 
 html,
@@ -117,10 +128,26 @@ body {
 }
 
 body {
-  background: var(--bg-grad);
+  /* PR #12 — 라이트 그라디언트를 바닥에 두고 `.theme-fade-layer`(다크 그라디언트)가 opacity 로 크로스페이드 */
+  background: var(--bg-grad-light);
   background-attachment: fixed;
   font-size: 16px;
   line-height: 1.35;
+  transition: background-color var(--theme-fade) var(--theme-ease), color var(--theme-fade) var(--theme-ease);
+}
+
+/* PR #12 — 다크 배경 그라디언트 크로스페이드 레이어 (opacity 0 ↔ 1 · 0.65s) */
+.theme-fade-layer {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background: var(--bg-grad-dark);
+  opacity: 0;
+  transition: opacity var(--theme-fade) var(--theme-ease);
+}
+html[data-theme='dark'] .theme-fade-layer {
+  opacity: 1;
 }
 
 button,
@@ -165,6 +192,7 @@ video {
   border-radius: 50%;
   filter: blur(58px);
   opacity: 0.75;
+  transition: opacity var(--theme-fade) var(--theme-ease), background-color var(--theme-fade) var(--theme-ease);
 }
 .orb-a {
   width: 320px;
@@ -297,7 +325,7 @@ html[data-theme='dark'] .orb-c {
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   touch-action: manipulation;
-  transition: transform 0.12s ease, border-color 0.15s ease;
+  transition: transform 0.12s ease, border-color var(--theme-fade) var(--theme-ease), background-color var(--theme-fade) var(--theme-ease), color var(--theme-fade) var(--theme-ease);
 }
 .icon-btn:active {
   transform: scale(0.92);
@@ -328,7 +356,7 @@ html[data-theme='dark'] .orb-c {
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   touch-action: manipulation;
-  transition: transform 0.12s ease, border-color 0.15s ease;
+  transition: transform 0.12s ease, border-color var(--theme-fade) var(--theme-ease), background-color var(--theme-fade) var(--theme-ease), color var(--theme-fade) var(--theme-ease);
 }
 .login-chip:active {
   transform: scale(0.94);
@@ -661,7 +689,7 @@ html[data-theme='dark'] .orb-c {
   border-radius: 16px;
   cursor: pointer;
   touch-action: manipulation;
-  transition: transform 0.12s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: transform 0.12s ease, background-color var(--theme-fade) var(--theme-ease), color var(--theme-fade) var(--theme-ease), border-color var(--theme-fade) var(--theme-ease);
 }
 .ctrl:active {
   transform: scale(0.93);
@@ -824,7 +852,7 @@ html[data-theme='dark'] .orb-c {
   border-radius: 14px;
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color 0.25s ease, color 0.25s ease, transform 0.25s ease, opacity 0.25s ease, box-shadow 0.25s ease;
+  transition: background-color var(--theme-fade) var(--theme-ease), color var(--theme-fade) var(--theme-ease), transform 0.25s ease, opacity 0.25s ease, box-shadow var(--theme-fade) var(--theme-ease);
 }
 .lyric-line.is-upcoming {
   opacity: 0.74;
@@ -884,7 +912,7 @@ html[data-theme='dark'] .orb-c {
   backdrop-filter: var(--glass-blur);
   touch-action: manipulation;
   white-space: nowrap;
-  transition: transform 0.12s ease, border-color 0.15s ease;
+  transition: transform 0.12s ease, border-color var(--theme-fade) var(--theme-ease), background-color var(--theme-fade) var(--theme-ease), color var(--theme-fade) var(--theme-ease);
 }
 .dock-btn:active {
   transform: scale(0.97);
@@ -933,7 +961,7 @@ html[data-theme='dark'] .orb-c {
   overflow-y: auto;
   padding: 12px 12px 14px;
   transform: translateY(24px);
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color var(--theme-fade) var(--theme-ease), color var(--theme-fade) var(--theme-ease), border-color var(--theme-fade) var(--theme-ease);
 }
 .sheet-backdrop.open .sheet {
   transform: translateY(0);
@@ -1494,7 +1522,7 @@ html[data-theme='dark'] .menu-danger-btn {
   overflow-y: auto;
   padding: 14px 14px 16px;
   transform: translateY(12px) scale(0.98);
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color var(--theme-fade) var(--theme-ease), color var(--theme-fade) var(--theme-ease), border-color var(--theme-fade) var(--theme-ease);
 }
 .modal-backdrop.open .modal {
   transform: none;
@@ -2480,10 +2508,26 @@ html[data-theme='dark'] .player.has-jacket-bg {
   user-select: none;
   -webkit-user-drag: none;
   transform-origin: center;
-  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1), opacity var(--theme-fade) var(--theme-ease);
 }
 .player.has-jacket-bg[data-playing='true'] .player-bg-img {
   animation: player-bg-breathe 12s ease-in-out infinite;
+}
+/* PR #12 — 자켓 이미지 교체 시 이전 자켓 fade-out · 새 자켓 fade-in (0.65s 크로스페이드) */
+.player-bg-img.is-leaving {
+  z-index: 0;
+  animation: dmp-jacket-fade-out var(--theme-fade) var(--theme-ease) forwards;
+  pointer-events: none;
+}
+.player-bg-img.is-entering {
+  z-index: 1;
+  animation: dmp-jacket-fade-in var(--theme-fade) var(--theme-ease) both;
+}
+.player.has-jacket-bg[data-playing='true'] .player-bg-img.is-leaving {
+  animation: dmp-jacket-fade-out var(--theme-fade) var(--theme-ease) forwards;
+}
+.player.has-jacket-bg[data-playing='true'] .player-bg-img.is-entering {
+  animation: dmp-jacket-fade-in var(--theme-fade) var(--theme-ease) both, player-bg-breathe 12s ease-in-out infinite;
 }
 
 /* 배경 위에 콘텐츠가 올라간다 — 상단 .jacket-stage 는 덮개 없이 자켓이 맑게 보인다 */
@@ -2629,6 +2673,22 @@ html[data-theme='dark'] .player.has-jacket-bg {
  * 애니메이션
  * ------------------------------------------------------------------ */
 
+@keyframes dmp-jacket-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes dmp-jacket-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
 @keyframes player-bg-breathe {
   0%,
   100% {
@@ -2699,6 +2759,112 @@ html[data-theme='dark'] .player.has-jacket-bg {
   }
 }
 
+/* ------------------------------------------------------------------ *
+ * PR #12 — 곡별 자켓 테마 동적 전환 · Fade-in / Fade-out (0.65s)
+ *  주요 표면의 배경 · 글씨 · 테두리 · 그림자를 부드럽게 크로스페이드한다.
+ * ------------------------------------------------------------------ */
+
+.player,
+.glass,
+.lyrics,
+.dock,
+.topbar,
+.menu-card,
+.player-glass-panel,
+.menu-row,
+.menu-value-btn,
+.track-title,
+.track-sub,
+.lyrics-title,
+.lyrics-hint,
+.now-playing-label,
+.time-label,
+.lang-pill,
+.sheet-tab,
+.switch-btn,
+.jacket-theme-badge {
+  transition: background-color var(--theme-fade) var(--theme-ease),
+    color var(--theme-fade) var(--theme-ease),
+    border-color var(--theme-fade) var(--theme-ease),
+    box-shadow var(--theme-fade) var(--theme-ease),
+    opacity var(--theme-fade) var(--theme-ease);
+}
+
+/* 업로드 자켓 미리보기 밝기 배지 — `🌙 다크` / `☀️ 라이트` */
+.jacket-theme-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+  border: 1px solid var(--line-strong);
+  background: var(--chip-bg);
+  color: var(--ink);
+}
+.jacket-theme-badge[data-theme-kind='dark'] {
+  background: #1d2136;
+  color: #f7f3eb;
+  border-color: rgba(0, 0, 0, 0.4);
+}
+.jacket-theme-badge[data-theme-kind='light'] {
+  background: #fff7e6;
+  color: #5b3a08;
+  border-color: rgba(156, 86, 10, 0.35);
+}
+
+/* 더보기 — 자켓 테마 자동 전환 토글 스위치 */
+.switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  background: var(--chip-bg);
+  color: var(--ink-soft);
+  border-radius: 999px;
+  padding: 5px 8px 5px 11px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+.switch-btn.on {
+  color: var(--ink);
+}
+.switch-track {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--segment-bg);
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+  transition: background-color 0.25s ease, border-color 0.25s ease;
+}
+.switch-btn.on .switch-track {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.switch-btn.on .switch-knob {
+  transform: translateX(16px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .jacket-aura::before,
   .eq i,
@@ -2711,7 +2877,45 @@ html[data-theme='dark'] .player.has-jacket-bg {
   .dmp-toast,
   .lyric-line,
   .jacket-img,
-  .player-bg-img {
+  .player-bg-img,
+  html,
+  body,
+  .theme-fade-layer,
+  .orb,
+  .player,
+  .glass,
+  .glass-strong,
+  .lyrics,
+  .dock,
+  .dock-btn,
+  .topbar,
+  .icon-btn,
+  .login-chip,
+  .ctrl,
+  .menu-card,
+  .menu-row,
+  .menu-value-btn,
+  .player-glass-panel,
+  .track-title,
+  .track-sub,
+  .lyrics-title,
+  .lyrics-hint,
+  .now-playing-label,
+  .time-label,
+  .lang-pill,
+  .sheet-tab,
+  .switch-btn,
+  .switch-track,
+  .switch-knob,
+  .jacket-theme-badge {
     transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+  /* PR #12 — 자켓 크로스페이드: 모션 최소화 시 즉시 교체(이전 레이어는 숨김) */
+  .player-bg-img.is-leaving {
+    opacity: 0 !important;
+  }
+  .player-bg-img.is-entering {
+    opacity: 1 !important;
   }
 }

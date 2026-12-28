@@ -16,6 +16,9 @@ interface MoreSheetProps {
   onLang: (lang: UiLang) => void;
   isDark: boolean;
   onToggleTheme: () => void;
+  /** PR #12 — 자켓 테마 자동 전환(기본 ON) */
+  autoMatchJacketTheme: boolean;
+  onToggleAutoJacketTheme: () => void;
   fontSizeLabel: string;
   fontSizeDelta: number;
   onCycleFontSize: () => void;
@@ -29,7 +32,7 @@ interface MoreSheetProps {
 }
 
 export function MoreSheet(props: MoreSheetProps) {
-  const { open, onClose, t, lang, langs, onLang, isDark, onToggleTheme, fontSizeLabel, fontSizeDelta, onCycleFontSize, currentFont, onOpenFontPicker, user, onOpenAuth, trackSource, appVersion, onClearCache } = props;
+  const { open, onClose, t, lang, langs, onLang, isDark, onToggleTheme, autoMatchJacketTheme, onToggleAutoJacketTheme, fontSizeLabel, fontSizeDelta, onCycleFontSize, currentFont, onOpenFontPicker, user, onOpenAuth, trackSource, appVersion, onClearCache } = props;
 
   return (
     <BottomSheet open={open} onClose={onClose} testId="more-sheet">
@@ -47,6 +50,25 @@ export function MoreSheet(props: MoreSheetProps) {
             <span className="menu-label">{t('menuTheme')}</span>
             <button type="button" className="menu-value-btn" data-testid="more-theme-btn" onClick={onToggleTheme}>
               {isDark ? t('themeDark') : t('themeLight')}
+            </button>
+          </div>
+          <div className="menu-row">
+            <span className="menu-label">{t('menuAutoJacketTheme')}</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoMatchJacketTheme}
+              aria-label={t('menuAutoJacketTheme')}
+              className={`switch-btn${autoMatchJacketTheme ? ' on' : ''}`}
+              data-testid="more-auto-jacket-theme"
+              onClick={onToggleAutoJacketTheme}
+            >
+              <span className="switch-state" data-fs-lock>
+                {autoMatchJacketTheme ? t('autoThemeOn') : t('autoThemeOff')}
+              </span>
+              <span className="switch-track" aria-hidden="true">
+                <span className="switch-knob" />
+              </span>
             </button>
           </div>
           <div className="menu-row">

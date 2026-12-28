@@ -21,6 +21,7 @@ import { useMemos } from './hooks/useMemos';
 import { useLyrics } from './hooks/useLyrics';
 import { useMusicPlayer } from './hooks/useMusicPlayer';
 import { fetchTracksFromFirestore } from './lib/firebase';
+import { analyzeJacketUrl } from './lib/jacketTheme';
 import { findActiveLineIndex } from './lib/lrc';
 import { SAMPLE_TRACKS } from './lib/samples';
 import { APP_VERSION } from './lib/appInfo';
@@ -53,7 +54,15 @@ function applyResolvedMedia(tr: Track, res?: ResolvedMedia): Track {
 
 export default function App() {
   const { lang, langs, t, setLang } = useI18n();
-  const { isDark, toggleTheme } = useTheme();
+  const {
+    isDark,
+    toggleTheme,
+    autoMatchJacketTheme,
+    setAutoMatchJacketTheme,
+    enterTrack,
+    applyDynamicTheme,
+    refreshTrackTheme,
+  } = useTheme();
   const fontSelect = useFontSelect();
   const fontSize = useFontSize(lang);
   const auth = useAuth();
@@ -108,6 +117,10 @@ export default function App() {
   const trackSource: 'sample' | 'firestore' = remoteTracks.length ? 'firestore' : 'sample';
   const playableTracks = useMemo(() => tracks.map((tr) => applyResolvedMedia(tr, mediaResolved[tr.id])), [tracks, mediaResolved]);
   const player = useMusicPlayer(playableTracks);
+  /** PR #12 — 현재 곡의 자켓 isDark (Firestore 값 또는 로컬 폴백 분석 결과, 미상이면 null) */
+  const currentAutoIsDarkRef = useRef<boolean | null>(null);
+  /** 자켓 URL → 분석 결과(boolean | null) 메모리 캐시 — 기존 트랙 1회 로컬 분석 */
+  const jacketThemeCacheRef = useRef<Map<string, boolean | null>>(new Map());
   const lyrics = useLyrics(player.track);
   const currentTrack = tracks[player.index] ?? null;
   const memos = useMemos(currentTrack?.id ?? null);
@@ -130,6 +143,63 @@ export default function App() {
       alive = false;
     };
   }, [player.track, mediaResolved]);
+
+  // PR #12 — 곡별 자켓 동적 테마: 곡 선택(대기) · 곡 전환 시 isDark 자동 매칭.
+  //  - track.isDark 가 boolean 이면 재분석 없이 즉시 신뢰한다.
+  //  - 아직 없는 기존 트랙(undefined)만 자켓 URL 로 1회 로컬 WCAG 분석(실패 시 기존 테마 유지).
+  const playerTrackId = player.track?.id ?? '';
+  const playerTrackJacket = player.track?.jacketSrc ?? '';
+  const playerTrackIsDark = player.track?.isDark;
+  useEffect(() => {
+    const tr = player.track;
+    if (!tr) return undefined;
+    const key = `${tr.source}:${tr.id}`;
+    const known: boolean | null = typeof tr.isDark === 'boolean' ? tr.isDark : null;
+    currentAutoIsDarkRef.current = known;
+    enterTrack(key, known);
+    if (known !== null) return undefined;
+    if (!autoMatchJacketTheme) return undefined;
+    if (!tr.jacketSrc) return undefined;
+    const cache = jacketThemeCacheRef.current;
+    if (cache.has(tr.jacketSrc)) {
+      const cached = cache.get(tr.jacketSrc);
+      if (typeof cached === 'boolean') {
+        currentAutoIsDarkRef.current = cached;
+        applyDynamicTheme(cached);
+      }
+      return undefined;
+    }
+    let alive = true;
+    void analyzeJacketUrl(tr.jacketSrc).then((res) => {
+      const value = res ? res.isDark : null;
+      cache.set(tr.jacketSrc, value);
+      if (!alive || !res) return;
+      currentAutoIsDarkRef.current = res.isDark;
+      applyDynamicTheme(res.isDark);
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playerTrackId, playerTrackJacket, playerTrackIsDark, autoMatchJacketTheme, enterTrack, applyDynamicTheme]);
+
+  // play — 재생 시작 시점에 현재 곡 isDark 로 자동 매칭(현재 곡 수동 오버라이드 중이면 훅이 스킵)
+  useEffect(() => {
+    if (!player.isPlaying) return;
+    const v = currentAutoIsDarkRef.current;
+    if (typeof v === 'boolean') refreshTrackTheme(v);
+  }, [player.isPlaying, refreshTrackTheme]);
+
+  // finished(ended) — 곡 종료 후 다음 곡 · 반복 전환 시 자동 매칭
+  useEffect(() => {
+    if (player.endedCount === 0) return;
+    const v = currentAutoIsDarkRef.current;
+    if (typeof v === 'boolean') refreshTrackTheme(v);
+  }, [player.endedCount, refreshTrackTheme]);
+
+  const handleToggleAutoJacketTheme = useCallback(() => {
+    setAutoMatchJacketTheme(!autoMatchJacketTheme, currentAutoIsDarkRef.current);
+  }, [autoMatchJacketTheme, setAutoMatchJacketTheme]);
 
   const jacketOverrides = useMemo(() => {
     const out: Record<string, string> = {};
@@ -304,6 +374,8 @@ export default function App() {
 
   return (
     <div className="app" data-playing={player.isPlaying ? 'true' : 'false'}>
+      {/* PR #12 — 테마 전환 시 라이트 ↔ 다크 배경 그라디언트 크로스페이드 레이어 */}
+      <div className="theme-fade-layer" aria-hidden="true" data-testid="theme-fade-layer" />
       <div className="bg-orbs" aria-hidden="true">
         <span className="orb orb-a" />
         <span className="orb orb-b" />
@@ -434,6 +506,8 @@ export default function App() {
         onLang={setLang}
         isDark={isDark}
         onToggleTheme={toggleTheme}
+        autoMatchJacketTheme={autoMatchJacketTheme}
+        onToggleAutoJacketTheme={handleToggleAutoJacketTheme}
         fontSizeLabel={fontSize.label}
         fontSizeDelta={fontSize.delta}
         onCycleFontSize={fontSize.cycle}
