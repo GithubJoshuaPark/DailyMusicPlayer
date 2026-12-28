@@ -4,15 +4,16 @@
  *  · 로그인(이메일 인증 완료/Google) 사용자 전용 — 비로그인 상태면 로그인 안내를 보여 준다.
  *  · 입력: 제목(필수 1~120자) · 아티스트/출처(선택) · 메모(선택 ≤2,000자) ·
  *          공개 범위(모두보기 public / 나만보기 private · 기본 private) ·
- *          음악/영상 파일(MP3/M4A/MP4/WebM ≤20MB · 필수) · 자켓 이미지(WebP/JPG/PNG ≤2MB · 선택) · 가사 .lrc / .txt(≤64KB · 선택)
+ *          음악/영상 파일(MP3/M4A/MP4/WebM ≤20MB · 필수) · 자켓 이미지(WebP/JPG/PNG · 선택 · 원본 ≤10MB → 클라이언트 WebP 자동 압축 ≤2MB · PR #8) · 가사 .lrc / .txt(≤64KB · 선택)
  *  · 진행: createTrackUploadUrl → PUT (미디어 · 자켓 · 가사) → tracks/{trackId} setDoc → onUploaded(track)
+ *  · 자켓 선택 시 `compressJacketImage()` 로 비동기 압축(1024px · q=0.82). 압축 중에는 표시줄에 `원본크기 → 압축 중…`, 완료 후 `이름 · 원본크기 → 압축크기`.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import type { AuthUser, Track, TrackVisibility } from '../types/dmp';
 import type { Translate } from '../hooks/useI18n';
 import {
-  JACKET_MAX_BYTES,
+  JACKET_INPUT_MAX_BYTES,
   LRC_MAX_BYTES,
   MEDIA_MAX_BYTES,
   TRACK_ARTIST_MAX,
@@ -22,6 +23,7 @@ import {
   formatBytes,
   uploadTrack,
   validateJacketFile,
+  validateJacketSourceFile,
   validateLrcFile,
   validateMediaFile,
   validateUploadForm,
@@ -29,6 +31,7 @@ import {
   type UploadStage,
   type UploadStageStatus,
 } from '../lib/trackStore';
+import { compressJacketImage, compressedInfo, type JacketCompressionInfo } from '../lib/imageCompress';
 import { BottomSheet } from './BottomSheet';
 import { Icon } from './Icons';
 
@@ -67,7 +70,12 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
   const [memo, setMemo] = useState('');
   const [visibility, setVisibility] = useState<TrackVisibility>('private');
   const [mediaFile, setMediaFile] = useState<File | null>(null);
+  /** 사용자가 고른 자켓 원본 (표시용) */
+  const [jacketSource, setJacketSource] = useState<File | null>(null);
+  /** 실제 업로드할 자켓 — 압축된 WebP (또는 스킵·폴백이면 원본) */
   const [jacketFile, setJacketFile] = useState<File | null>(null);
+  const [jacketInfo, setJacketInfo] = useState<JacketCompressionInfo | null>(null);
+  const [jacketCompressing, setJacketCompressing] = useState(false);
   const [lrcFile, setLrcFile] = useState<File | null>(null);
   const [errorKey, setErrorKey] = useState('');
   const [busy, setBusy] = useState(false);
@@ -76,16 +84,25 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
   const mediaRef = useRef<HTMLInputElement | null>(null);
   const jacketRef = useRef<HTMLInputElement | null>(null);
   const lrcRef = useRef<HTMLInputElement | null>(null);
+  /** 자켓 압축 작업 번호 — 새 선택 · 시트 닫힘 시 늘려 오래된 비동기 결과를 무시한다 */
+  const jacketJobRef = useRef(0);
 
-  /* 열릴 때마다 새 폼 */
+  /* 열릴 때마다 새 폼 (닫힘 시 진행 중 압축 결과도 무시) */
   useEffect(() => {
-    if (!open) return;
+    jacketJobRef.current += 1;
+    if (!open) {
+      setJacketCompressing(false);
+      return;
+    }
     setTitle('');
     setArtist('');
     setMemo('');
     setVisibility('private');
     setMediaFile(null);
+    setJacketSource(null);
     setJacketFile(null);
+    setJacketInfo(null);
+    setJacketCompressing(false);
     setLrcFile(null);
     setErrorKey('');
     setBusy(false);
@@ -107,9 +124,45 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
   };
 
   const pickJacket = (file: File | null): void => {
-    setJacketFile(file);
-    const err = validateJacketFile(file);
-    setErrorKey(err ?? '');
+    jacketJobRef.current += 1;
+    const job = jacketJobRef.current;
+    setJacketSource(file);
+    setJacketInfo(null);
+    setJacketCompressing(false);
+    if (!file) {
+      setJacketFile(null);
+      setErrorKey('');
+      return;
+    }
+    const srcErr = validateJacketSourceFile(file);
+    if (srcErr) {
+      /* 원본 선택 단계에서 거절 — validateUploadForm 도 같은 파일로 막히도록 jacketFile 에 둔다 */
+      setJacketFile(file);
+      setErrorKey(srcErr);
+      return;
+    }
+    setJacketFile(null);
+    setErrorKey('');
+    setJacketCompressing(true);
+    void compressJacketImage(file).then(
+      (out) => {
+        if (jacketJobRef.current !== job) return;
+        setJacketCompressing(false);
+        setJacketFile(out);
+        setJacketInfo(compressedInfo(file, out));
+        const outErr = validateJacketFile(out);
+        if (outErr) setErrorKey(outErr);
+      },
+      () => {
+        if (jacketJobRef.current !== job) return;
+        /* 압축 실패 → 원본 유지 (2MB 이하면 그대로 업로드 가능) */
+        setJacketCompressing(false);
+        setJacketFile(file);
+        setJacketInfo(compressedInfo(file, file));
+        const outErr = validateJacketFile(file);
+        if (outErr) setErrorKey(outErr);
+      }
+    );
   };
 
   const pickLrc = (file: File | null): void => {
@@ -119,13 +172,14 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
   };
 
   const handleSubmit = async (): Promise<void> => {
-    if (busy) return;
+    if (busy || jacketCompressing) return;
     if (!user) {
       setErrorKey('uploadErrLoginRequired');
       return;
     }
     const values: UploadFormValues = { title, artist, memo, visibility, mediaFile, jacketFile, lrcFile };
-    const invalid = validateUploadForm(values);
+    /* 원본 자켓이 선택 단계에서 거절된 경우(타입 · 10MB 초과) 그 오류를 먼저 보여 준다 — 아니면 압축 결과(≤2MB)를 검증 */
+    const invalid = (jacketSource ? validateJacketSourceFile(jacketSource) : null) ?? validateUploadForm(values);
     if (invalid) {
       setErrorKey(invalid);
       onToast(t(invalid), 'error');
@@ -156,6 +210,23 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
   const titleLen = title.trim().length;
   const memoLen = memo.length;
 
+  /* 자켓 표시줄 — `이름 · 원본 크기 → 압축 크기` (압축 중에는 `→ 압축 중…`) */
+  const jacketEmpty = !jacketSource && !jacketFile;
+  let jacketNameText: string;
+  if (jacketCompressing && jacketSource) {
+    jacketNameText = `${jacketSource.name} · ${formatBytes(jacketSource.size)} → ${t('uploadJacketCompressing')}`;
+  } else if (jacketInfo) {
+    jacketNameText = jacketInfo.changed
+      ? `${jacketInfo.originalName} · ${formatBytes(jacketInfo.originalSize)} → ${formatBytes(jacketInfo.outputSize)}`
+      : `${jacketInfo.originalName} · ${formatBytes(jacketInfo.originalSize)}`;
+  } else if (jacketSource) {
+    jacketNameText = `${jacketSource.name} · ${formatBytes(jacketSource.size)}`;
+  } else {
+    jacketNameText = t('uploadNoFile');
+  }
+  const jacketOutputName = jacketInfo ? jacketInfo.outputName : jacketFile ? jacketFile.name : '';
+  const jacketOutputBytes = jacketInfo ? jacketInfo.outputSize : jacketFile ? jacketFile.size : '';
+
   return (
     <BottomSheet open={open} onClose={handleClose} testId="upload-sheet">
       <div className="sheet-tabs-row">
@@ -184,7 +255,7 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
           </button>
         </div>
       ) : (
-        <div className="upload-body" aria-busy={busy}>
+        <div className="upload-body" aria-busy={busy || jacketCompressing}>
           <p className="upload-sub">{t('uploadSubtitle')}</p>
 
           <div className="upload-field">
@@ -330,11 +401,24 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
                 disabled={busy}
                 onChange={(e) => pickJacket(e.target.files && e.target.files[0] ? e.target.files[0] : null)}
               />
-              <span className="upload-file-name" data-testid="upload-jacket-name" data-empty={jacketFile ? 'false' : 'true'}>
-                {jacketFile ? `${jacketFile.name} · ${formatBytes(jacketFile.size)}` : t('uploadNoFile')}
+              <span
+                className="upload-file-name"
+                data-testid="upload-jacket-name"
+                data-empty={jacketEmpty ? 'true' : 'false'}
+                data-compressing={jacketCompressing ? 'true' : 'false'}
+                data-compressed={jacketInfo && jacketInfo.changed ? 'true' : 'false'}
+                data-original-name={jacketSource ? jacketSource.name : ''}
+                data-original-bytes={jacketSource ? jacketSource.size : ''}
+                data-output-name={jacketOutputName}
+                data-output-bytes={jacketOutputBytes}
+                title={jacketInfo && jacketInfo.changed ? `${jacketInfo.originalName} → ${jacketInfo.outputName}` : undefined}
+              >
+                {jacketNameText}
               </span>
             </div>
-            <span className="upload-hint">{t('uploadJacketHint', { mb: Math.round(JACKET_MAX_BYTES / (1024 * 1024)) })}</span>
+            <span className="upload-hint" data-testid="upload-jacket-hint">
+              {t('uploadJacketHint', { mb: Math.round(JACKET_INPUT_MAX_BYTES / (1024 * 1024)) })}
+            </span>
           </div>
 
           <div className="upload-field">
@@ -382,8 +466,8 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
             </p>
           )}
 
-          <button type="button" className="auth-btn primary upload-submit" data-testid="upload-submit" disabled={busy} onClick={() => void handleSubmit()}>
-            {busy ? t('uploadSubmitting') : t('uploadSubmit')}
+          <button type="button" className="auth-btn primary upload-submit" data-testid="upload-submit" disabled={busy || jacketCompressing} onClick={() => void handleSubmit()}>
+            {busy ? t('uploadSubmitting') : jacketCompressing ? t('uploadJacketCompressing') : t('uploadSubmit')}
           </button>
         </div>
       )}
