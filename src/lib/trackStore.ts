@@ -3,6 +3,7 @@
  *
  *  · 업로드   : Callable `createTrackUploadUrl`({ trackId, fileName, contentType, sizeBytes, visibility })
  *               → 반환된 resumable 세션 `uploadUrl` 로 클라이언트가 1회 `PUT` (미디어 · 자켓 · 가사 각각)
+ *                 자켓은 `compressJacketImage`(imageCompress.ts)로 WebP 압축된 결과물(≤2MB)이 들어오며 여기서 최종 크기를 다시 검증한다.
  *                 가사는 `.lrc` · `.txt` 모두 허용하고 Storage 에는 기존대로 `lyrics.lrc`(`text/plain`) 로 올린다(HQ 규칙 호환).
  *               → Firestore `tracks/{trackId}` `setDoc` (authorUid · title · visibility · mediaType · createdAt 필수)
  *  · 공개 범위 : Callable `updateTrackVisibility` (Storage customMetadata.visibility 동기화) + `updateDoc`
@@ -37,6 +38,8 @@ export const TRACK_ARTIST_MAX = 80;
 export const TRACK_MEMO_MAX = 2000;
 export const MEDIA_MAX_BYTES = 20 * 1024 * 1024;
 export const JACKET_MAX_BYTES = 2 * 1024 * 1024;
+/** PR #8 — 압축 전 원본 자켓 선택 한도(10MB). 최종 업로드 파일은 반드시 `JACKET_MAX_BYTES`(2MB) 이하 */
+export const JACKET_INPUT_MAX_BYTES = 10 * 1024 * 1024;
 export const LRC_MAX_BYTES = 64 * 1024;
 
 const CALL_TIMEOUT_MS = 30000;
@@ -233,10 +236,22 @@ export function validateMediaFile(file: FileLike | null | undefined): string | n
   return null;
 }
 
+/** 최종 업로드 자켓 검증 — 압축 결과가 `JACKET_MAX_BYTES`(2MB) 이하인지 (HQ 서버 제한과 같은 값) */
 export function validateJacketFile(file: FileLike | null | undefined): string | null {
   if (!file) return null;
   if (!imageKindOf(file)) return 'uploadErrJacketType';
   if (file.size < 1 || file.size > JACKET_MAX_BYTES) return 'uploadErrJacketSize';
+  return null;
+}
+
+/**
+ * 압축 전 원본 자켓 검증 (PR #8) — 2MB 보다 큰 원본도 `JACKET_INPUT_MAX_BYTES`(10MB) 까지 허용한다.
+ * 선택 후 `compressJacketImage` 가 WebP 압축 → 최종 파일은 `validateJacketFile`(2MB) 을 다시 통과해야 업로드된다.
+ */
+export function validateJacketSourceFile(file: FileLike | null | undefined): string | null {
+  if (!file) return null;
+  if (!imageKindOf(file)) return 'uploadErrJacketType';
+  if (file.size < 1 || file.size > JACKET_INPUT_MAX_BYTES) return 'uploadErrJacketSourceSize';
   return null;
 }
 
@@ -387,7 +402,7 @@ export async function uploadTrack(input: UploadTrackInput): Promise<UploadTrackR
   }
   progress('media', 'done');
 
-  /* 2) 자켓 이미지 (선택) */
+  /* 2) 자켓 이미지 (선택) — 클라이언트 WebP 압축 결과(≤2MB)만 들어온다. validateUploadForm 이 최종 크기를 방어적으로 재검증 */
   if (jacket && jacketKind) {
     progress('jacket', 'working');
     try {
