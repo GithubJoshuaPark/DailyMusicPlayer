@@ -22,6 +22,8 @@ import { useLyrics } from './hooks/useLyrics';
 import { useMusicPlayer } from './hooks/useMusicPlayer';
 import { fetchTracksFromFirestore } from './lib/firebase';
 import { analyzeJacketUrl } from './lib/jacketTheme';
+import { mediaCacheKey, peekCachedMediaUrl } from './lib/mediaCache';
+import { hydrateSnapshotMedia, loadTracksMetaSnapshot, saveTracksMetaSnapshot } from './lib/trackSnapshot';
 import { findActiveLineIndex } from './lib/lrc';
 import { SAMPLE_TRACKS } from './lib/samples';
 import { APP_VERSION } from './lib/appInfo';
@@ -42,7 +44,10 @@ type SheetKind = 'playlist' | 'memo';
 
 /** 비공개 Firestore 트랙은 작성자 인증 object URL 이 준비될 때까지 직접 주소를 노출하지 않는다 */
 function applyResolvedMedia(tr: Track, res?: ResolvedMedia): Track {
-  if (tr.source !== 'firestore' || tr.visibility !== 'private') return tr;
+  if (tr.source !== 'firestore' || tr.visibility !== 'private') {
+    // PR #14 — 공개 곡(오프라인 스냅샷 복원 포함): IndexedDB 캐시 자켓 blob URL 이 있으면 우선 표시
+    return res?.jacketSrc && res.jacketSrc !== tr.jacketSrc ? { ...tr, jacketSrc: res.jacketSrc } : tr;
+  }
   return {
     ...tr,
     audioSrc: res?.audioSrc ?? '',
@@ -51,6 +56,9 @@ function applyResolvedMedia(tr: Track, res?: ResolvedMedia): Track {
     lrcUrl: undefined,
   };
 }
+
+/** UI 출처 칩 — Firestore 실시간 / 오프라인 스냅샷 복원 / 로컬 샘플 */
+type TrackSourceKind = 'firestore' | 'offline' | 'sample';
 
 export default function App() {
   const { lang, langs, t, setLang } = useI18n();
@@ -68,6 +76,8 @@ export default function App() {
   const auth = useAuth();
 
   const [remoteTracks, setRemoteTracks] = useState<Track[]>([]);
+  /** PR #14 — Firestore 실패/오프라인/타임아웃 시 `dmp_tracks_meta_v1` 스냅샷에서 복원한 공개 곡 */
+  const [offlineTracks, setOfflineTracks] = useState<Track[]>([]);
   /** PR #13 — Firestore 첫 조회가 실제 결과(성공 · 0건 · 실패/오프라인)를 돌려주기 전까지는 로컬 샘플 트랙을 노출/선로딩하지 않는다 */
   const [initialLoadDone, setInitialLoadDone] = useState(false);
   const [mediaResolved, setMediaResolved] = useState<Record<string, ResolvedMedia>>({});
@@ -97,19 +107,41 @@ export default function App() {
   );
 
   // Firestore `tracks` 조회 — Auth 상태가 확정된 뒤(로그인 시 내 비공개 곡 포함) 한 번.
-  // 규칙 오류/오프라인이면 조용히 실패하고 로컬 샘플 트랙 유지(콘솔 에러 없음).
+  // 규칙 오류/오프라인이면 조용히 실패하고 콘솔 에러 없음.
   // PR #13 — 조회 결과가 오기 전에는 `initialLoadDone=false` 로 tracks 를 비워 둔다: 샘플 MP3 를 <audio src> 에
-  // 먼저 걸었다가 공개 곡 도착 시 중단(ERR_ABORTED)시키는 선로딩 트래픽을 없앤다. 실제로 실패 · 오프라인 · 0건일 때만
-  // 기존처럼 로컬 샘플 트랙으로 폴백한다.
+  // 먼저 걸었다가 공개 곡 도착 시 중단(ERR_ABORTED)시키는 선로딩 트래픽을 없앤다.
+  // PR #14 — 비행기 모드 폴백 순서: ① 성공(ok · 1곡 이상) → Firestore 목록 + 공개 곡 메타 스냅샷 갱신
+  //          ② 실패/오프라인/타임아웃(또는 오프라인 빈 응답) → `dmp_tracks_meta_v1` 스냅샷 복원(있을 때 · IndexedDB 캐시 hydrate)
+  //          ③ 스냅샷도 없을 때만 → 기존 로컬 `SAMPLE_TRACKS` 폴백.
   const authReady = auth.ready;
   const authUid = auth.user?.uid ?? null;
   useEffect(() => {
     if (!authReady) return undefined;
     let alive = true;
     const timer = window.setTimeout(() => {
-      void fetchTracksFromFirestore(authUid).then((res) => {
+      void fetchTracksFromFirestore(authUid).then(async (res) => {
         if (!alive) return;
-        if (res.status === 'ok' || res.status === 'empty') setRemoteTracks(res.tracks);
+        if (res.status === 'ok') {
+          setRemoteTracks(res.tracks);
+          saveTracksMetaSnapshot(res.tracks);
+        } else {
+          const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+          const snap = res.status !== 'empty' || offline ? loadTracksMetaSnapshot() : [];
+          if (snap.length) {
+            // 캐시된 오디오/자켓/가사 blob 을 메모리 맵으로 올린 뒤 트랙을 노출한다(네트워크 요청 0회)
+            await hydrateSnapshotMedia(snap);
+            if (!alive) return;
+            const jackets: Record<string, ResolvedMedia> = {};
+            for (const tr of snap) {
+              const j = peekCachedMediaUrl(mediaCacheKey(tr, 'jacket'));
+              if (j) jackets[tr.id] = { jacketSrc: j };
+            }
+            if (Object.keys(jackets).length) setMediaResolved((prev) => ({ ...jackets, ...prev }));
+            setOfflineTracks(snap);
+          } else if (res.status === 'empty') {
+            setRemoteTracks(res.tracks);
+          }
+        }
         setInitialLoadDone(true);
       });
     }, 300);
@@ -119,11 +151,20 @@ export default function App() {
     };
   }, [authReady, authUid]);
 
-  const tracks = useMemo(
-    () => (initialLoadDone ? (remoteTracks.length ? remoteTracks : SAMPLE_TRACKS) : []),
-    [initialLoadDone, remoteTracks]
-  );
-  const trackSource: 'sample' | 'firestore' = initialLoadDone && !remoteTracks.length ? 'sample' : 'firestore';
+  // PR #14 — Firestore 공개 목록이 갱신될 때마다(첫 조회 성공 · 업로드 · 공개 범위 전환 · 삭제 · 메모) 비행기 모드용 메타 스냅샷을 최신화한다.
+  // 공개 → 비공개로 바꾼 곡은 스냅샷에서도 즉시 빠진다(비공개 곡은 절대 저장하지 않음).
+  useEffect(() => {
+    if (!remoteTracks.length) return;
+    saveTracksMetaSnapshot(remoteTracks);
+  }, [remoteTracks]);
+
+  const tracks = useMemo(() => {
+    if (!initialLoadDone) return [];
+    if (remoteTracks.length) return remoteTracks;
+    if (offlineTracks.length) return offlineTracks;
+    return SAMPLE_TRACKS;
+  }, [initialLoadDone, remoteTracks, offlineTracks]);
+  const trackSource: TrackSourceKind = !initialLoadDone || remoteTracks.length ? 'firestore' : offlineTracks.length ? 'offline' : 'sample';
   const playableTracks = useMemo(() => tracks.map((tr) => applyResolvedMedia(tr, mediaResolved[tr.id])), [tracks, mediaResolved]);
   const player = useMusicPlayer(playableTracks);
   /** PR #12 — 현재 곡의 자켓 isDark (Firestore 값 또는 로컬 폴백 분석 결과, 미상이면 null) */

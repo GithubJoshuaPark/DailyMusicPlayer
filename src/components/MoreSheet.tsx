@@ -26,7 +26,7 @@ interface MoreSheetProps {
   onOpenFontPicker: () => void;
   user: AuthUser | null;
   onOpenAuth: () => void;
-  trackSource: 'sample' | 'firestore';
+  trackSource: 'sample' | 'firestore' | 'offline';
   appVersion: string;
   onClearCache: () => void;
 }
@@ -123,7 +123,7 @@ export function MoreSheet(props: MoreSheetProps) {
           <div className="menu-row">
             <span className="menu-label">{t('menuSource')}</span>
             <span className="menu-static" data-testid="more-source">
-              {trackSource === 'firestore' ? t('sourceFirestore') : t('sourceSample')}
+              {trackSource === 'firestore' ? t('sourceFirestore') : trackSource === 'offline' ? t('sourceOffline') : t('sourceSample')}
             </span>
           </div>
           <div className="menu-row">
