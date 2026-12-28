@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { parseLrc } from '../lib/lrc';
+import { fetchAndCacheLrc, mediaCacheKey, peekCachedLrcText } from '../lib/mediaCache';
 import type { ParsedLrc, Track } from '../types/dmp';
 
 const lrcCache = new Map<string, ParsedLrc>();
@@ -7,9 +8,10 @@ const EMPTY: ParsedLrc = { meta: {}, lines: [] };
 
 /**
  * useLyrics — 트랙의 LRC 를 읽어 파싱한다.
- *  - `lrcText`(문자열)가 있으면 즉시 파싱
- *  - `lrcUrl`(파일 URL)이면 fetch 후 파싱(같은 URL 은 메모리 캐시)
- *  - 없거나 실패하면 빈 가사
+ *  - `lrcText`(인라인 문자열)가 있으면 즉시 파싱
+ *  - `lrcUrl`(파일 URL)이면 PR #9 IndexedDB 캐시(`dmp_media_cache_v1` · kind `lrc`) →
+ *    메모리 캐시 순으로 먼저 보고, 없을 때만 fetch 후 `text/plain; charset=utf-8` Blob 으로 저장
+ *  - 캐시 히트 시 네트워크 재요청 0회로 즉시 가사 표시 · 오프라인/실패는 빈 가사 폴백
  */
 export function useLyrics(track: Track | null): ParsedLrc {
   const [lrc, setLrc] = useState<ParsedLrc>(EMPTY);
@@ -34,12 +36,22 @@ export function useLyrics(track: Track | null): ParsedLrc {
       return undefined;
     }
     const url = track.lrcUrl;
-    fetch(url, { cache: 'no-cache' })
-      .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`lrc ${res.status}`))))
+    const memText = peekCachedLrcText(mediaCacheKey(track, 'lrc'));
+    if (memText) {
+      const parsed = parseLrc(memText);
+      lrcCache.set(url, parsed);
+      setLrc(parsed);
+      return undefined;
+    }
+    void fetchAndCacheLrc(track)
       .then((text) => {
+        if (text == null) return null;
         const parsed = parseLrc(text);
         lrcCache.set(url, parsed);
-        if (alive) setLrc(parsed);
+        return parsed;
+      })
+      .then((parsed) => {
+        if (alive) setLrc(parsed ?? EMPTY);
       })
       .catch(() => {
         if (alive) setLrc(EMPTY);
