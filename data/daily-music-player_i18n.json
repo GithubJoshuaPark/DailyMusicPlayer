@@ -1,7 +1,7 @@
 {
   "projectId": "daily-music-player",
-  "version": 11,
-  "updatedAt": "2026-12-29T16:03:52+09:00",
+  "version": 12,
+  "updatedAt": "2026-12-29T21:50:15+09:00",
   "defaultLang": "ko",
   "langs": [
     "ko",
@@ -270,7 +270,17 @@
       "trackMoreAria": "{title} 곡 관리 메뉴",
       "uploadVerseNotInIndex": "정본 인덱스에 없는 구절이에요 (자유 곡은 그대로 올릴 수 있어요)",
       "uploadVerseSuggestAria": "정본 성구 추천 목록",
-      "uploadPackQuickLabel": "정본 팩 빠른 선택"
+      "uploadPackQuickLabel": "정본 팩 빠른 선택",
+      "adminBadge": "ADMIN",
+      "adminDeleteAction": "관리자 삭제",
+      "adminDeleteConfirmTitle": "관리자 권한으로 이 곡을 삭제할까요?",
+      "adminDeleteConfirmDesc": "타인의 곡이에요. Storage 파일 · 댓글 · 트랙 문서가 영구 삭제되며 되돌릴 수 없어요.",
+      "adminDeletedToast": "관리자로 삭제했어요 — 파일 {files} · 댓글 {comments}",
+      "adminDeleteError": "관리자 삭제에 실패했어요. 잠시 후 다시 시도해 주세요.",
+      "adminDeleteNotFound": "이미 삭제된 곡이에요.",
+      "adminPermissionError": "관리자 권한이 없어 처리할 수 없어요.",
+      "adminVisChangedPrivateToast": "🔒 관리자 권한으로 비공개로 바꿨어요",
+      "adminVisChangedPublicToast": "🌐 관리자 권한으로 공개로 바꿨어요"
     },
     "en": {
       "appName": "Daily Music Player",
@@ -533,7 +543,17 @@
       "trackMoreAria": "Track actions for {title}",
       "uploadVerseNotInIndex": "Not in the canonical verse index (free-form songs can still be uploaded)",
       "uploadVerseSuggestAria": "Canonical verse suggestions",
-      "uploadPackQuickLabel": "Quick canonical pack select"
+      "uploadPackQuickLabel": "Quick canonical pack select",
+      "adminBadge": "ADMIN",
+      "adminDeleteAction": "Admin delete",
+      "adminDeleteConfirmTitle": "Delete this track as admin?",
+      "adminDeleteConfirmDesc": "This track belongs to someone else. Storage files, comments and the track document will be permanently deleted. This can't be undone.",
+      "adminDeletedToast": "Deleted as admin — {files} files · {comments} comments",
+      "adminDeleteError": "Couldn't delete the track as admin. Please try again in a moment.",
+      "adminDeleteNotFound": "This track is already deleted.",
+      "adminPermissionError": "Admin permission is required.",
+      "adminVisChangedPrivateToast": "🔒 Made private as admin",
+      "adminVisChangedPublicToast": "🌐 Made public as admin"
     },
     "ja": {
       "appName": "Daily Music Player",
@@ -796,7 +816,17 @@
       "trackMoreAria": "{title} の曲メニュー",
       "uploadVerseNotInIndex": "正典インデックスにない聖句です（自由曲はそのままアップロードできます）",
       "uploadVerseSuggestAria": "正典聖句の候補リスト",
-      "uploadPackQuickLabel": "正典パックのクイック選択"
+      "uploadPackQuickLabel": "正典パックのクイック選択",
+      "adminBadge": "ADMIN",
+      "adminDeleteAction": "管理者削除",
+      "adminDeleteConfirmTitle": "管理者としてこの曲を削除しますか？",
+      "adminDeleteConfirmDesc": "他の人の曲です。Storageのファイル・コメント・曲のドキュメントが完全に削除され、元に戻せません。",
+      "adminDeletedToast": "管理者として削除しました — ファイル {files}・コメント {comments}",
+      "adminDeleteError": "管理者として曲を削除できませんでした。しばらくしてからお試しください。",
+      "adminDeleteNotFound": "すでに削除された曲です。",
+      "adminPermissionError": "管理者権限がないため処理できません。",
+      "adminVisChangedPrivateToast": "🔒 管理者として非公開にしました",
+      "adminVisChangedPublicToast": "🌐 管理者として公開にしました"
     }
   }
 }

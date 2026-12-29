@@ -5,8 +5,9 @@
 - 라이브: https://githubjoshuapark.github.io/DailyMusicPlayer/
 - 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR)
 
-## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11 · PR #12 · PR #13 · PR #14 · PR #15 · PR #16 · PR #17 · PR #19)
+## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11 · PR #12 · PR #13 · PR #14 · PR #15 · PR #16 · PR #17 · PR #19 · PR #20)
 
+- 🛡️ **관리자 타인 곡 관리(PR #20)** — Firebase ID 토큰 Custom Claim `admin === true` + `email_verified` AND Firestore `user_profile/{uid}.roles` 에 `'admin'` 이 **모두** 있을 때만 `isAdmin = true`(하나라도 없거나 조회 실패 시 기존 화면·동작 100% 동일). 관리자는 타인 Firestore 곡에도 **`←` 스와이프** · **`⋯` 버튼**(44×44)으로 액션 트레이를 열어 **`🔒 비공개` ↔ `🌐 공개`** 전환과 **`🗑 관리자 삭제`** 를 할 수 있습니다(행 높이 66px 유지 · sample 곡 제외). 타인 곡 전환은 클라이언트 `updateDoc` 없이 HQ `updateTrackVisibility({ trackId, visibility })` 만 호출해 서버가 Storage 메타데이터와 `tracks/{trackId}.visibility` 를 원자적으로 갱신합니다(HQ 관리자 확장 배포 후 실동작) · 관리자 삭제는 기존 확인 모달에 **`ADMIN` 경고 배지** 와 `Storage 파일 · 댓글 · 트랙 문서가 영구 삭제` 안내를 보여 주고, 확인 시 HQ `deleteSongAndEtcByAdmin({ trackId })` 로 Storage · 댓글 · 트랙을 완전 삭제한 뒤 카운트 토스트를 띄웁니다 · 본인 곡의 기존 `비공개 전환` + `삭제` 경로는 그대로 · i18n v12(271키 · ko/en/ja)
 - 🎼 **메인 재생 버튼 4바 미니 이퀄라이저(PR #19)** — 음악이 재생 중일 때 메인 재생/일시정지 버튼(`play-btn`)의 `⏸` 아이콘 자리에 4개의 둥근 막대(`data-dmp-equalizer="true"` · `data-dmp-eq-bar="0..3"` · 폭 3px · 갭 2.5px · 높이 24px)가 `scaleY(0.3~1)` 로 부드럽게 오르내립니다. 버튼 글자색(`currentColor`)을 그대로 쓰고 순수 CSS 키프레임(`@keyframes dmp-eq-bar` · duration 0.9/1.1/0.8/1.0s · delay 0/-0.25/-0.5/-0.15s · JS rAF 0)이라 라이트/다크 자동 고대비입니다. 정지 상태는 기존 `▶` 그대로 · `prefers-reduced-motion: reduce` 에서는 애니메이션을 멈추고 정적 균형 높이(0.4/0.85/0.55/0.75)로 멈춥니다 · 버튼 크기·그라디언트·`aria-label`·탭 시 일시정지(`currentTime` 위치 유지) 동작 100% 유지 · i18n 무변경(v11 261키)
 
 - 🔎 **정본 성구 `verse-index.json` 자동완성 · 오타 경고(PR #17)** — 《Daily Bible Touch 60》 정본 `https://dailybibletouch60.web.app/data/verse-index.json`(371구절 · 4팩)을 업로드 시트에 연동합니다. 성구 참조 칸에 한글(`고전`, `시 119`) · 영문(`1cor`, `1 Corinthians`) · 키(`1cor-2-12`)를 입력하면 **최대 6건 추천 후보**가 뜨고, 후보를 **탭 한 번**으로 `verseRef` · 표준 키(`verseKey`) · `pack`(정본 `packCode` 예 `tms60-26`)을 채웁니다. 팩 칸에는 정본 팩 빠른 선택 칩 4종(`네비게이토 60구절` · `제자훈련 180구절` · `시편 & 잠언 100선` · `자유 등록 팩`)이 붙습니다. 정본 371구절에 없는 구절(`1Cor99:99`)은 조용한 경고 배지 `정본 인덱스에 없는 구절이에요 (자유 곡은 그대로 올릴 수 있어요)`만 보여 주고 **업로드는 절대 막지 않습니다**. 응답은 `localStorage.dmp_verse_index_v1` 에 `version` 비교로 캐시하며 **404 · 오프라인 · 타임아웃 시 기존 캐시 또는 기존 자유 입력/`verseRefParser` 자동 프리필로 조용히 폴백**합니다 · i18n v11(261키 · ko/en/ja)
@@ -39,13 +40,13 @@
 - 📃 **플레이리스트 시트** — 트랙 목록 · 검색 미리보기(제목·가수·앨범) · 재생 중 표시 · 길이
 - 📚 **플레이리스트 조회** — 검색(제목 · 가수 · 메모) + 필터 칩 `전체 / 공개 / 내 곡 / 오디오 / 비디오` · 공개 범위 🌐/🔒 칩 · 영상 🎬 칩
 - ⬆️ **음악 올리기(`＋ 올리기`)** — 로그인 전용(비로그인 클릭 시 로그인 안내) · 제목 · 아티스트 · 메모 · 공개 범위(기본 🔒 나만보기) · MP3/M4A/MP4/WebM(≤5MB) · 자켓(원본 ≤10MB → WebP 자동 압축 1024px · q=0.82 ≤2MB) · 가사 `.lrc` / `.txt`(≤64KB) · 단계별 진행(미디어/자켓/가사/곡 정보) → Storage 업로드 세션 PUT → Firestore `tracks` 저장 → 목록 즉시 반영 · 자동 선택
-- 🔁 **내 곡 관리** — 내 곡 행을 `←` 스와이프(또는 우측 `⋯` 버튼) → `🔒 비공개` ↔ `🌐 공개` 전환(Storage 메타데이터 + 문서 동기화) · `삭제`(확인 다이얼로그 → 문서 + Storage 미디어 정리) — PR #16 좌우 스와이프 트레이
+- 🔁 **내 곡 관리** — 내 곡 행을 `←` 스와이프(또는 우측 `⋯` 버튼) → `🔒 비공개` ↔ `🌐 공개` 전환(Storage 메타데이터 + 문서 동기화) · `삭제`(확인 다이얼로그 → 문서 + Storage 미디어 정리) — PR #16 좌우 스와이프 트레이 · **관리자(PR #20)** 는 타인 Firestore 곡에도 같은 트레이로 `비공개 전환` + `관리자 삭제`(ADMIN 경고 모달 → HQ `deleteSongAndEtcByAdmin`)
 - 📝 **메모** — 원곡 작성자는 Firestore `tracks/{id}.memo` 저장·수정(≤2,000자) · 샘플 트랙은 기존 로컬 메모 그대로
 - 💬 **YouTube형 댓글** — 공개 트랙 최신 20건 + `더 보기` 페이지네이션 · 작성(1~1,000자) · 본인 수정/삭제 · 원곡 작성자 타인 댓글 삭제 · 비공개/샘플 트랙 안내
 - 👤 **로그인(Firebase `joshua-24f46`)** — Google 계정 · 이메일/비밀번호(인증 메일) · 비밀번호 재설정 · 로그아웃 · 세션 복원
 - 🗂️ **Firestore `tracks` 조회** — 공개 트랙 + 로그인 사용자의 내 곡(비공개 포함) · 규칙 오류/오프라인이면 PR #14 공개 스냅샷(`dmp_tracks_meta_v1`) 복원 → 스냅샷도 없을 때만 로컬 샘플 트랙 폴백
 - 👓 **노안 배려 & 감각** — 글자 크기 4단계(기본 +2px) · 손글씨체 6종 + 기본 정자체(손글씨는 앱 전체 Bold 700) · 라이트/다크 · 유리(glass) 카드 · 390×844 모바일 우선 · 가로 넘침 0px
-- 🌐 **UI i18n** — `data/daily-music-player_i18n.json` (`ko / en / ja` · PR #17 **v11 261키** · RTDB `/i18n/daily-music-player` 동기화)
+- 🌐 **UI i18n** — `data/daily-music-player_i18n.json` (`ko / en / ja` · PR #20 **v12 271키** · RTDB `/i18n/daily-music-player` 동기화)
 - 📲 **PWA** — `public/sw.js`(캐시 이름 빌드 시 `dmp-YYYYMMDD-HHmmss-shortSha` 자동 주입) · manifest · 아이콘(피치 헤드폰 턴테이블 요정 — `apple-touch-icon.png` 180 · `icon-192.png` · `icon-512.png` · `favicon-32.png`)
 
 ### 첫 실행 샘플 트랙

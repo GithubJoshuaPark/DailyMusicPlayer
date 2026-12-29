@@ -4,6 +4,8 @@ interface ConfirmDialogProps {
   open: boolean;
   title: string;
   desc?: string;
+  /** PR #20 — 관리자 모드 경고 배지(예 `ADMIN`) */
+  badge?: string;
   confirmLabel: string;
   cancelLabel: string;
   busy?: boolean;
@@ -12,7 +14,7 @@ interface ConfirmDialogProps {
 }
 
 /** 공통 확인 다이얼로그 — 되돌릴 수 없는 삭제 같은 동작 앞에서 한 번 더 묻는다 */
-export function ConfirmDialog({ open, title, desc, confirmLabel, cancelLabel, busy, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, desc, badge, confirmLabel, cancelLabel, busy, onConfirm, onCancel }: ConfirmDialogProps) {
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e: KeyboardEvent): void => {
@@ -30,7 +32,19 @@ export function ConfirmDialog({ open, title, desc, confirmLabel, cancelLabel, bu
         if (e.target === e.currentTarget && !busy) onCancel();
       }}
     >
-      <div className="modal confirm-modal glass-strong" role="alertdialog" aria-modal="true" aria-label={title} data-testid="confirm-dialog">
+      <div
+        className={`modal confirm-modal glass-strong${badge ? ' is-admin' : ''}`}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label={title}
+        data-testid="confirm-dialog"
+        data-admin={badge ? 'true' : 'false'}
+      >
+        {badge && (
+          <div className="confirm-admin-badge" data-testid="confirm-admin-badge" role="status">
+            <span aria-hidden="true">⚠️</span> {badge}
+          </div>
+        )}
         <h2 className="modal-title confirm-title">{title}</h2>
         {desc && <p className="confirm-desc">{desc}</p>}
         <div className="confirm-actions">

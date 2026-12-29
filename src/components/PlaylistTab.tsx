@@ -12,6 +12,8 @@ interface PlaylistTabProps {
   isPlaying: boolean;
   source: 'sample' | 'firestore' | 'offline';
   user: AuthUser | null;
+  /** PR #20 — 관리자 이중 판별(Custom Claim admin + user_profile.roles admin) 결과 */
+  isAdmin?: boolean;
   /** 비공개 트랙(작성자 본인)의 인증된 자켓 object URL (track.id → blob URL) */
   jacketOverrides?: Record<string, string>;
   /** 공개 범위 전환·삭제 진행 중인 곡의 docId */
@@ -71,6 +73,7 @@ export function PlaylistTab({
   isPlaying,
   source,
   user,
+  isAdmin,
   jacketOverrides,
   busyDocId,
   onSelect,
@@ -183,6 +186,8 @@ export function PlaylistTab({
             const vis = visibilityOf(track);
             const isFirestore = track.source === 'firestore';
             const mine = isFirestore && !!uid && track.authorUid === uid;
+            /** PR #20 — 관리자타인 Firestore 곡(샘플 제외) → 같은 스와이프 트레이로 공개 범위 전환 + 관리자 삭제 */
+            const admin = isFirestore && !mine && !!isAdmin;
             const jacket = jacketOverrides && jacketOverrides[track.id] ? jacketOverrides[track.id] : isFirestore && vis === 'private' ? '' : track.jacketSrc;
             const busy = !!busyDocId && busyDocId === track.docId;
             return (
@@ -194,6 +199,7 @@ export function PlaylistTab({
                 active={active}
                 isPlaying={isPlaying}
                 mine={mine}
+                admin={admin}
                 vis={vis}
                 jacket={jacket}
                 busy={busy}

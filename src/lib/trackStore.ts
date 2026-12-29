@@ -8,6 +8,10 @@
  *               → Firestore `tracks/{trackId}` `setDoc` (authorUid · title · visibility · mediaType · createdAt 필수)
  *  · 공개 범위 : Callable `updateTrackVisibility` (Storage customMetadata.visibility 동기화) + `updateDoc`
  *  · 삭제     : `deleteDoc` + Callable `deleteTrackMedia` (`music/{uid}/{trackId}/` 정리 · `onTrackDeleted` 트리거가 안전망)
+ *               PR #20 — 관리자 타인 곡 삭제: Callable `deleteSongAndEtcByAdmin({ trackId })` (HQ 서버가 Storage · 댓글 · 트랙 문서 삭제)
+ *  · 공개 범위: PR #20 — `setTrackVisibility(track, next, { admin })` — 본인 곡은 기존 경로(updateTrackVisibility → updateDoc),
+ *               관리자의 타인 곡 전환은 클라이언트 updateDoc 을 생략하고 HQ `updateTrackVisibility` 만 호출
+ *               (HQ 서버가 Storage metadata.visibility + tracks/{trackId}.visibility 를 원자적으로 갱신)
  *  · 메모     : 원곡 작성자만 `tracks/{trackId}.memo` 를 `updateDoc` (≤2,000자)
  *  · 비공개 미디어: Storage 규칙상 비공개 파일은 작성자 본인만 읽는다 → Storage SDK `getBlob` + object URL 로 재생·표시
  *
@@ -154,6 +158,26 @@ export function deleteErrorKey(err: unknown): string {
   if (code.includes('permission-denied') || code.includes('unauthenticated')) return 'uploadErrLoginRequired';
   if (code.includes('timeout') || code.includes('unavailable') || code.includes('offline') || code.includes('network')) return 'uploadErrNetwork';
   return 'trackDeleteError';
+}
+
+/** PR #20 — 관리자 삭제 · 관리자 공개 범위 전환 오류 키 */
+export function adminDeleteErrorKey(err: unknown): string {
+  if (err instanceof TrackError) return err.i18nKey;
+  const code = errCode(err);
+  if (code.includes('permission-denied') || code.includes('unauthenticated')) return 'adminPermissionError';
+  if (code.includes('not-found')) return 'adminDeleteNotFound';
+  if (code.includes('timeout') || code.includes('unavailable') || code.includes('offline') || code.includes('network')) return 'uploadErrNetwork';
+  return 'adminDeleteError';
+}
+
+/** PR #20 — 관리자 타인 곡 공개 범위 전환 오류 키 */
+export function adminVisibilityErrorKey(err: unknown): string {
+  if (err instanceof TrackError) return err.i18nKey;
+  const code = errCode(err);
+  if (code.includes('permission-denied') || code.includes('unauthenticated')) return 'adminPermissionError';
+  if (code.includes('not-found')) return 'adminDeleteNotFound';
+  if (code.includes('timeout') || code.includes('unavailable') || code.includes('offline') || code.includes('network')) return 'uploadErrNetwork';
+  return 'visChangeError';
 }
 
 /* ------------------------------------------------------------------ *
@@ -541,13 +565,33 @@ function requireDocId(track: Track): string {
 }
 
 /**
- * 🌐 공개 ↔ 🔒 비공개 — Callable `updateTrackVisibility` (Storage customMetadata) → Firestore `updateDoc`.
- * 문서 갱신이 실패하면 Storage 메타데이터를 원래 값으로 되돌리려 시도한다(불일치 방지).
+ * 🌐 공개 ↔ 🔒 비공개 (PR #16 → PR #20 확장).
+ *
+ *  · 본인 곡(기본): Callable `updateTrackVisibility` (Storage customMetadata) → Firestore `updateDoc`.
+ *    문서 갱신이 실패하면 Storage 메타데이터를 원래 값으로 되돌리려 시도한다(불일치 방지).
+ *  · 관리자 타인 곡(`{ admin: true }`): Firestore 규칙상 타인 곡 쓰기가 차단되므로 클라이언트 `updateDoc` 을 생략하고
+ *    HQ Callable `updateTrackVisibility({ trackId, visibility })` 만 호출한다.
+ *    (HQ 서버가 Storage metadata.visibility + Firestore tracks/{trackId}.visibility 를 원자적으로 갱신 — 관리자 확장 배포 후 동작)
  */
-export async function changeTrackVisibility(track: Track, next: TrackVisibility): Promise<void> {
+export interface TrackVisibilityOptions {
+  /** PR #20 — 관리자가 타인 곡을 전환할 때 true (updateDoc 생략 · HQ Callable 만 호출) */
+  admin?: boolean;
+}
+
+export async function setTrackVisibility(track: Track, next: TrackVisibility, opts: TrackVisibilityOptions = {}): Promise<void> {
   const trackId = requireDocId(track);
   const prev: TrackVisibility = track.visibility === 'private' ? 'private' : 'public';
   if (next === prev) return;
+  const adminMode = opts.admin === true;
+  if (adminMode) {
+    try {
+      await callFn('updateTrackVisibility', { trackId, visibility: next });
+    } catch (e) {
+      throw new TrackError(adminVisibilityErrorKey(e));
+    }
+    void evictTrackMedia(track.id);
+    return;
+  }
   await callFn('updateTrackVisibility', { trackId, visibility: next });
   try {
     const fb = await getFirebase();
@@ -563,6 +607,41 @@ export async function changeTrackVisibility(track: Track, next: TrackVisibility)
   }
   // 공개 범위가 바뀌면 미디어 주소(공개 URL ↔ 인증 blob)가 달라진다 — 캐시 항목 정리
   void evictTrackMedia(track.id);
+}
+
+/** PR #16 기존 이름 호환 별칭 — `setTrackVisibility` 와 같은 함수 */
+export const changeTrackVisibility = setTrackVisibility;
+
+/** PR #20 — HQ `deleteSongAndEtcByAdmin` 반환값 (관리자 타인 곡 완전 삭제 결과) */
+export interface AdminDeleteResult {
+  success?: boolean;
+  deletedTrackId?: string;
+  authorUid?: string;
+  title?: string;
+  counts?: {
+    storageFiles?: number;
+    comments?: number;
+    trackDeleted?: number;
+  };
+}
+
+/**
+ * PR #20 — 관리자 타인 곡 완전 삭제 — Callable `deleteSongAndEtcByAdmin({ trackId })` (30s 타임아웃).
+ * HQ 서버가 권한 이중 검증(Custom Claim admin + user_profile.roles admin) 후
+ * Storage `music/{authorUid}/{trackId}/` · 댓글 서브컬렉션 · `tracks/{trackId}` 문서를 삭제하고 카운트를 돌려준다.
+ * 클라이언트는 문서·미디어를 직접 지우지 않는다(Firestore 규칙상 타인 곡 쓰기 불가). 성공 시 로컬 캐시만 정리한다.
+ */
+export async function deleteTrackByAdmin(track: Track): Promise<AdminDeleteResult> {
+  const trackId = requireDocId(track);
+  let res: AdminDeleteResult;
+  try {
+    res = await callFn<AdminDeleteResult>('deleteSongAndEtcByAdmin', { trackId }, CALL_TIMEOUT_MS);
+  } catch (e) {
+    throw new TrackError(adminDeleteErrorKey(e));
+  }
+  forgetResolvedMedia(track.id);
+  void evictTrackMedia(track.id);
+  return res;
 }
 
 /**
