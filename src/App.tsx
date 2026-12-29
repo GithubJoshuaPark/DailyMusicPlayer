@@ -530,6 +530,7 @@ export default function App() {
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
         t={t}
+        lang={lang}
         user={auth.user}
         onOpenAuth={() => setAuthOpen(true)}
         onUploaded={handleUploaded}

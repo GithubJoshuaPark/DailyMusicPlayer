@@ -5,7 +5,11 @@
 - 라이브: https://githubjoshuapark.github.io/DailyMusicPlayer/
 - 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR)
 
-## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11 · PR #12 · PR #13 · PR #14 · PR #15)
+## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11 · PR #12 · PR #13 · PR #14 · PR #15 · PR #16 · PR #17)
+
+- 🔎 **정본 성구 `verse-index.json` 자동완성 · 오타 경고(PR #17)** — 《Daily Bible Touch 60》 정본 `https://dailybibletouch60.web.app/data/verse-index.json`(371구절 · 4팩)을 업로드 시트에 연동합니다. 성구 참조 칸에 한글(`고전`, `시 119`) · 영문(`1cor`, `1 Corinthians`) · 키(`1cor-2-12`)를 입력하면 **최대 6건 추천 후보**가 뜨고, 후보를 **탭 한 번**으로 `verseRef` · 표준 키(`verseKey`) · `pack`(정본 `packCode` 예 `tms60-26`)을 채웁니다. 팩 칸에는 정본 팩 빠른 선택 칩 4종(`네비게이토 60구절` · `제자훈련 180구절` · `시편 & 잠언 100선` · `자유 등록 팩`)이 붙습니다. 정본 371구절에 없는 구절(`1Cor99:99`)은 조용한 경고 배지 `정본 인덱스에 없는 구절이에요 (자유 곡은 그대로 올릴 수 있어요)`만 보여 주고 **업로드는 절대 막지 않습니다**. 응답은 `localStorage.dmp_verse_index_v1` 에 `version` 비교로 캐시하며 **404 · 오프라인 · 타임아웃 시 기존 캐시 또는 기존 자유 입력/`verseRefParser` 자동 프리필로 조용히 폴백**합니다 · i18n v11(261키 · ko/en/ja)
+
+- ↔️ **플레이리스트 좌우 스와이프 액션(PR #16)** — 내 곡 행 아래에 세로로 펼쳐져 있던 `🔒 비공개로 바꾸기` · `삭제` 버튼 줄을 없애 리스트가 시원해졌습니다(own · 타인 행 모두 66px · 390×844 시트에 한 화면 6곡+). 내 곡은 **`←` 스와이프**로 행 우측 뒤의 액션 트레이(**`🔒 비공개` ↔ `🌐 공개`** · **`삭제`**)를 열고, **`→` 스와이프** · 다른 행/같은 행 탭 · 목록 바깥 탭으로 닫습니다(동시에 1행만 열림). 세로 스크롤은 방해하지 않습니다(`|dx| > |dy|` 일 때만 가로 스와이프 · `touch-action: pan-y`). 데스크톱·접근성 폴백은 내 곡 우측 **`⋯` 버튼**(44×44 · `aria-expanded` · `aria-controls` · 키보드 Enter). 타인 곡은 트레이를 열지 않습니다. `삭제`는 기존 확인 다이얼로그(`ConfirmDialog`) 절차 그대로 · `prefers-reduced-motion` 즉시 이동 · i18n v10(258키)
 
 - 🏷️ **성구 참조 자동 파싱 + 업로드 폼 프리필(PR #15)** — 업로드할 파일을 고르면 파일명(없으면 제목·아티스트)에서 성구 참조를 조용히 읽어 업로드 시트의 **`성구 참조(선택)` · `팩(선택)`** 에 자동으로 채워 줍니다(직접 수정/삭제 가능 · 고친 값은 자동 프리필이 덮어쓰지 않음) · 입력한 성구 참조가 표준 키로 읽히면 `표준 키: 1cor-2-12` 배지를 보여 줍니다. 저장할 때 선택 필드 `verseKey` · `verseRef` · `pack` · `originalFileName` 을 `tracks/{trackId}` 에 함께 저장합니다(`firestore.rules` 변경 0). **성경 구절이 아닌 파일명(`song.mp3` · `IMG_1234.mp3` · `안쪽의 등불`)은 절대 차단하지 않고 `{ verseKey: null, verseRef: null, pack: null }` 로 조용히 통과합니다.**
   - **파일명 규칙**: `dbt60-{YYYY-MM-DD}-{pack}-{NN}-{verseKey}.{ext}` — 예 `dbt60-2026-12-29-tms60-26-1cor2-12.mp3` → `{ verseKey: '1cor-2-12', verseRef: '1 Corinthians 2:12', pack: 'tms60-26' }` (파일명의 `{pack}-{NN}` 이 Firestore `pack` 값)
@@ -33,13 +37,13 @@
 - 📃 **플레이리스트 시트** — 트랙 목록 · 검색 미리보기(제목·가수·앨범) · 재생 중 표시 · 길이
 - 📚 **플레이리스트 조회** — 검색(제목 · 가수 · 메모) + 필터 칩 `전체 / 공개 / 내 곡 / 오디오 / 비디오` · 공개 범위 🌐/🔒 칩 · 영상 🎬 칩
 - ⬆️ **음악 올리기(`＋ 올리기`)** — 로그인 전용(비로그인 클릭 시 로그인 안내) · 제목 · 아티스트 · 메모 · 공개 범위(기본 🔒 나만보기) · MP3/M4A/MP4/WebM(≤5MB) · 자켓(원본 ≤10MB → WebP 자동 압축 1024px · q=0.82 ≤2MB) · 가사 `.lrc` / `.txt`(≤64KB) · 단계별 진행(미디어/자켓/가사/곡 정보) → Storage 업로드 세션 PUT → Firestore `tracks` 저장 → 목록 즉시 반영 · 자동 선택
-- 🔁 **내 곡 관리** — 🌐 공개 ↔ 🔒 비공개 전환(Storage 메타데이터 + 문서 동기화) · 삭제(확인 다이얼로그 → 문서 + Storage 미디어 정리)
+- 🔁 **내 곡 관리** — 내 곡 행을 `←` 스와이프(또는 우측 `⋯` 버튼) → `🔒 비공개` ↔ `🌐 공개` 전환(Storage 메타데이터 + 문서 동기화) · `삭제`(확인 다이얼로그 → 문서 + Storage 미디어 정리) — PR #16 좌우 스와이프 트레이
 - 📝 **메모** — 원곡 작성자는 Firestore `tracks/{id}.memo` 저장·수정(≤2,000자) · 샘플 트랙은 기존 로컬 메모 그대로
 - 💬 **YouTube형 댓글** — 공개 트랙 최신 20건 + `더 보기` 페이지네이션 · 작성(1~1,000자) · 본인 수정/삭제 · 원곡 작성자 타인 댓글 삭제 · 비공개/샘플 트랙 안내
 - 👤 **로그인(Firebase `joshua-24f46`)** — Google 계정 · 이메일/비밀번호(인증 메일) · 비밀번호 재설정 · 로그아웃 · 세션 복원
 - 🗂️ **Firestore `tracks` 조회** — 공개 트랙 + 로그인 사용자의 내 곡(비공개 포함) · 규칙 오류/오프라인이면 PR #14 공개 스냅샷(`dmp_tracks_meta_v1`) 복원 → 스냅샷도 없을 때만 로컬 샘플 트랙 폴백
 - 👓 **노안 배려 & 감각** — 글자 크기 4단계(기본 +2px) · 손글씨체 6종 + 기본 정자체(손글씨는 앱 전체 Bold 700) · 라이트/다크 · 유리(glass) 카드 · 390×844 모바일 우선 · 가로 넘침 0px
-- 🌐 **UI i18n** — `data/daily-music-player_i18n.json` (`ko / en / ja` · PR #15 **v9 256키** · RTDB `/i18n/daily-music-player` 동기화)
+- 🌐 **UI i18n** — `data/daily-music-player_i18n.json` (`ko / en / ja` · PR #17 **v11 261키** · RTDB `/i18n/daily-music-player` 동기화)
 - 📲 **PWA** — `public/sw.js`(캐시 이름 빌드 시 `dmp-YYYYMMDD-HHmmss-shortSha` 자동 주입) · manifest · 아이콘(피치 헤드폰 턴테이블 요정 — `apple-touch-icon.png` 180 · `icon-192.png` · `icon-512.png` · `favicon-32.png`)
 
 ### 첫 실행 샘플 트랙
