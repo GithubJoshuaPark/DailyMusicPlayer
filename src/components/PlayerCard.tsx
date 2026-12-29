@@ -4,6 +4,7 @@ import { formatTime } from '../lib/lrc';
 import type { RepeatMode } from '../types/dmp';
 import type { Translate } from '../hooks/useI18n';
 import { Icon } from './Icons';
+import { DmpEqualizer } from './DmpEqualizer';
 
 export function repeatLabelKey(mode: RepeatMode): string {
   if (mode === 'one') return 'repeatOne';
@@ -215,7 +216,9 @@ export function PlayerCard({ player, t, onCycleRepeat, onCycleRate }: PlayerCard
             title={isPlaying ? t('pauseAria') : t('playAria')}
             onClick={player.togglePlay}
           >
-            <Icon name={isPlaying ? 'pause' : 'play'} size={30} />
+            {/* PR #19 — 재생 중에는 ⏸ 대신 4바 미니 이퀄라이저 · 정지 상태는 기존 ▶ 그대로.
+                버튼 크기·그라디언트·aria-label·탭 시 Pause(currentTime 유지) 동작은 100% 그대로. */}
+            {isPlaying ? <DmpEqualizer /> : <Icon name="play" size={30} />}
           </button>
 
           <button type="button" className="ctrl ctrl-nav" data-testid="next-btn" aria-label={t('nextAria')} title={t('nextAria')} onClick={player.next}>

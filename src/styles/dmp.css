@@ -2899,6 +2899,50 @@ html[data-theme='dark'] .player.has-jacket-bg {
   animation-name: play-pulse-bg;
 }
 
+/* ==========================================================================
+   PR #19 — Daily Music 메인 재생 버튼 4바 미니 이퀄라이저
+   · .dmp-equalizer: 4바 컨테이너(폭 3px · 갭 2.5px · 높이 24px · rounded-full)
+   · .dmp-eq-bar: background: currentColor → 버튼 글자색을 그대로 써서 라이트/다크 자동 고대비
+   · @keyframes dmp-eq-bar: scaleY(0.3 ~ 1)(실높이 7.2px ~ 24px) · GPU 합성 · JS rAF 0
+   · 바별 --dmp-eq-duration / --dmp-eq-delay 로 위상을 어긋나게 한 자연스러운 리듬
+   · prefers-reduced-motion: reduce → animation: none !important + 정적 균형 높이
+     (--dmp-eq-rest: 0.4 / 0.85 / 0.55 / 0.75)
+   ========================================================================== */
+.dmp-equalizer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.5px;
+  height: 24px;
+  pointer-events: none;
+}
+.dmp-eq-bar {
+  display: block;
+  width: 3px;
+  height: 24px;
+  border-radius: 9999px;
+  background: currentColor;
+  transform-origin: center;
+  transform: scaleY(0.6);
+  animation: dmp-eq-bar var(--dmp-eq-duration, 0.9s) ease-in-out var(--dmp-eq-delay, 0s) infinite;
+  will-change: transform;
+}
+@keyframes dmp-eq-bar {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dmp-eq-bar {
+    animation: none !important;
+    transform: scaleY(var(--dmp-eq-rest, 0.5));
+  }
+}
+
 /* ------------------------------------------------------------------ *
  * 애니메이션
  * ------------------------------------------------------------------ */
