@@ -29,11 +29,14 @@ import { SAMPLE_TRACKS } from './lib/samples';
 import { APP_VERSION } from './lib/appInfo';
 import {
   TrackError,
-  changeTrackVisibility,
+  adminDeleteErrorKey,
+  adminVisibilityErrorKey,
   deleteErrorKey,
   deleteTrack,
+  deleteTrackByAdmin,
   forgetResolvedMedia,
   resolvePrivateMedia,
+  setTrackVisibility,
   updateTrackMemo,
   visibilityErrorKey,
   type ResolvedMedia,
@@ -74,6 +77,8 @@ export default function App() {
   const fontSelect = useFontSelect();
   const fontSize = useFontSize(lang);
   const auth = useAuth();
+  /** PR #20 — 관리자 이중 판별 결과 (Custom Claim admin + user_profile.roles admin + email_verified) */
+  const isAdmin = auth.user?.isAdmin === true;
 
   const [remoteTracks, setRemoteTracks] = useState<Track[]>([]);
   /** PR #14 — Firestore 실패/오프라인/타임아웃 시 `dmp_tracks_meta_v1` 스냅샷에서 복원한 공개 곡 */
@@ -86,6 +91,8 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [confirmTrack, setConfirmTrack] = useState<Track | null>(null);
+  /** PR #20 — 삭제 확인 모달이 관리자 타인 곡 삭제 모드인지 (isAdmin && 작성자 본인 아님) */
+  const confirmAdmin = !!confirmTrack && isAdmin && confirmTrack.authorUid !== auth.user?.uid;
   const [busyDocId, setBusyDocId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<number | null>(null);
@@ -331,20 +338,32 @@ export default function App() {
 
   const handleToggleVisibility = useCallback(
     async (track: Track) => {
-      if (!auth.user || track.source !== 'firestore' || !track.docId || track.authorUid !== auth.user.uid) return;
+      if (!auth.user || track.source !== 'firestore' || !track.docId) return;
+      const isOwner = track.authorUid === auth.user.uid;
+      const adminMode = !isOwner;
+      // 본인 곡도 아니고 관리자도 아니면 무시 (기존 동작 그대로)
+      if (adminMode && !isAdmin) return;
       const next: TrackVisibility = track.visibility === 'private' ? 'public' : 'private';
       setBusyDocId(track.docId);
       try {
-        await changeTrackVisibility(track, next);
+        // PR #20 — 관리자 타인 곡은 클라이언트 updateDoc 생략 · HQ updateTrackVisibility 만 호출(서버가 원자적 갱신)
+        await setTrackVisibility(track, next, { admin: adminMode });
         setRemoteTracks((prev) => prev.map((p) => (p.docId === track.docId ? { ...p, visibility: next } : p)));
-        showToast(next === 'public' ? t('visChangedPublicToast') : t('visChangedPrivateToast'), 'success');
+        const toastKey = adminMode
+          ? next === 'public'
+            ? 'adminVisChangedPublicToast'
+            : 'adminVisChangedPrivateToast'
+          : next === 'public'
+            ? 'visChangedPublicToast'
+            : 'visChangedPrivateToast';
+        showToast(t(toastKey), 'success');
       } catch (e) {
-        showToast(t(visibilityErrorKey(e)), 'error');
+        showToast(t(adminMode ? adminVisibilityErrorKey(e) : visibilityErrorKey(e)), 'error');
       } finally {
         setBusyDocId(null);
       }
     },
-    [auth.user, showToast, t]
+    [auth.user, isAdmin, showToast, t]
   );
 
   const handleRequestDelete = useCallback((track: Track) => {
@@ -354,9 +373,17 @@ export default function App() {
   const handleConfirmDelete = useCallback(async () => {
     const track = confirmTrack;
     if (!track || !track.docId) return;
+    const adminMode = confirmAdmin;
     setBusyDocId(track.docId);
     try {
-      await deleteTrack(track);
+      let counts: { storageFiles?: number; comments?: number } | undefined;
+      if (adminMode) {
+        // PR #20 — 관리자 타인 곡: HQ deleteSongAndEtcByAdmin 이 Storage · 댓글 · 트랙 문서를 삭제
+        const res = await deleteTrackByAdmin(track);
+        counts = res?.counts;
+      } else {
+        await deleteTrack(track);
+      }
       if (player.track?.id === track.id) player.pause();
       forgetResolvedMedia(track.id);
       setMediaResolved((prev) => {
@@ -367,14 +394,19 @@ export default function App() {
       });
       setRemoteTracks((prev) => prev.filter((p) => p.docId !== track.docId));
       setConfirmTrack(null);
-      showToast(t('trackDeletedToast'), 'success');
+      showToast(
+        adminMode
+          ? t('adminDeletedToast', { files: counts?.storageFiles ?? 0, comments: counts?.comments ?? 0 })
+          : t('trackDeletedToast'),
+        'success'
+      );
     } catch (e) {
       setConfirmTrack(null);
-      showToast(t(deleteErrorKey(e)), 'error');
+      showToast(t(adminMode ? adminDeleteErrorKey(e) : deleteErrorKey(e)), 'error');
     } finally {
       setBusyDocId(null);
     }
-  }, [confirmTrack, player, showToast, t]);
+  }, [confirmAdmin, confirmTrack, player, showToast, t]);
 
   const handleSaveTrackMemo = useCallback(
     async (track: Track, memo: string): Promise<boolean> => {
@@ -503,6 +535,7 @@ export default function App() {
             isPlaying={player.isPlaying}
             source={trackSource}
             user={auth.user}
+            isAdmin={isAdmin}
             jacketOverrides={jacketOverrides}
             busyDocId={busyDocId}
             onSelect={handleSelectTrack}
@@ -539,8 +572,9 @@ export default function App() {
 
       <ConfirmDialog
         open={confirmTrack !== null}
-        title={t('confirmDeleteTitle')}
-        desc={t('confirmDeleteDesc')}
+        title={confirmAdmin ? t('adminDeleteConfirmTitle') : t('confirmDeleteTitle')}
+        desc={confirmAdmin ? t('adminDeleteConfirmDesc') : t('confirmDeleteDesc')}
+        badge={confirmAdmin ? t('adminBadge') : undefined}
         confirmLabel={t('confirmDelete')}
         cancelLabel={t('confirmCancel')}
         busy={busyDocId !== null && busyDocId === confirmTrack?.docId}

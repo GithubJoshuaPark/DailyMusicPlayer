@@ -31,6 +31,10 @@ export const FIREBASE_CONFIG = {
 } as const;
 
 export const TRACKS_COLLECTION = 'tracks';
+/** 사용자 프로필 문서 — PR #20 관리자 이중 판별(user_profile/{uid}.roles 에 'admin') */
+export const USER_PROFILE_COLLECTION = 'user_profile';
+/** 관리자 프로필 역할 조회 타임아웃 — 실패/누락 시 안전하게 isAdmin = false */
+export const ADMIN_PROFILE_TIMEOUT_MS = 2500;
 export const FIRESTORE_TIMEOUT_MS = 3500;
 /** Cloud Functions 리전 — HQ PR #52 `asia-northeast3` */
 export const FUNCTIONS_REGION = 'asia-northeast3';
@@ -173,11 +177,50 @@ function providerOf(user: User): AuthUser['provider'] {
   return 'unknown';
 }
 
-async function hydrate(user: User): Promise<AuthUser> {
+/**
+ * PR #20 — 관리자 이중 판별의 두 번째 조건: Firestore `user_profile/{uid}.roles` 에 `'admin'` 포함.
+ * 규칙상 본인 문서만 읽을 수 있다(`allow read: if isSelf()`). 조회 실패·타임아웃·문서 누락·roles 누락은 모두 false.
+ */
+async function hasAdminProfileRole(c: FirebaseCtx, uid: string): Promise<boolean> {
+  let timer: number | undefined;
+  try {
+    const F = c.fsMod;
+    const read = Promise.resolve(F.getDoc(F.doc(c.db, USER_PROFILE_COLLECTION, uid)));
+    read.catch(() => {
+      /* 타임아웃 뒤 늦게 도착하는 거부도 조용히 소비 — 콘솔 에러 0 */
+    });
+    const snap = await Promise.race([
+      read,
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(makeErr('admin-profile-timeout')), ADMIN_PROFILE_TIMEOUT_MS);
+      }),
+    ]);
+    const data = snap && typeof snap.data === 'function' ? (snap.data() as Record<string, unknown> | null) : null;
+    const roles = data && Array.isArray(data.roles) ? data.roles : [];
+    return roles.some((role) => String(role) === 'admin');
+  } catch {
+    return false;
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
+
+/**
+ * PR #20 — 관리자 이중 판별:
+ *  ① Firebase ID 토큰 Custom Claim `admin === true` (그리고 `email_verified === true`)
+ *  ② Firestore `user_profile/{uid}.roles` 배열에 `'admin'` 포함
+ * 두 조건을 모두 만족할 때만 `isAdmin = true`. 비로그인·일반 사용자·프로필 조회 실패/누락 시 false.
+ */
+async function hydrate(c: FirebaseCtx, user: User): Promise<AuthUser> {
   let isAdmin = false;
   try {
     const token = await user.getIdTokenResult();
-    isAdmin = token.claims.admin === true;
+    const claims = (token && token.claims) || {};
+    const claimAdmin = claims.admin === true;
+    const emailVerified = user.emailVerified === true && claims.email_verified !== false;
+    if (claimAdmin && emailVerified && user.uid) {
+      isAdmin = await hasAdminProfileRole(c, user.uid);
+    }
   } catch {
     isAdmin = false;
   }
@@ -206,7 +249,7 @@ async function acceptUser(c: FirebaseCtx, user: User | null): Promise<void> {
     emit({ ready: true, status: 'signed_out', user: null });
     return;
   }
-  const u = await hydrate(user);
+  const u = await hydrate(c, user);
   emit({ ready: true, status: 'signed_in', user: u });
 }
 

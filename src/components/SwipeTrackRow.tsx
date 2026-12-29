@@ -8,7 +8,9 @@ import { Icon } from './Icons';
 /**
  * PR #16 — 플레이리스트 트랙 행 (좌우 스와이프 액션 트레이)
  *
- *  - 내 곡(Firestore · 작성자 본인)만 `←` 스와이프로 행 우측 뒤의 트레이(`비공개/공개` · `삭제`)를 연다.
+ *  - 내 곡(Firestore · 작성자 본인) 또는 관리자 타인 곡(PR #20 · !mine && admin)만 `←` 스와이프로 행 우측 뒤의 트레이를 연다.
+ *    · 내 곡: `비공개/공개` · `삭제`   · 관리자 타인 곡: `비공개/공개` · `관리자 삭제`
+ *    · sample 곡은 관리자도 대상이 아니다(Firestore 곡만).
  *  - 세로 스크롤은 방해하지 않는다: 손가락이 8px 넘게 움직였을 때 `|dx| > |dy|` 이면 가로 스와이프,
  *    아니면 이번 제스처를 포기하고 브라우저 스크롤(`touch-action: pan-y`)에 양보한다.
  *  - 데스크톱·접근성 폴백: 내 곡 우측 `⋯` 버튼(44×44 · `aria-expanded` · `aria-controls`)으로도 여닫는다.
@@ -44,8 +46,10 @@ export interface SwipeTrackRowProps {
   index: number;
   active: boolean;
   isPlaying: boolean;
-  /** 작성자 본인 Firestore 곡 → 스와이프 트레이 · ⋯ 버튼 노출 */
+  /** 작성자 본인 Firestore 곡 → 스와이프 트레이 · ⋯ 버튼 노출 (비공개 전환 + 삭제) */
   mine: boolean;
+  /** PR #20 — 관리자가 타인 Firestore 곡을 관리(!isOwner && isAdmin) → 같은 트레이 · ⋯ 노출 (비공개 전환 + 관리자 삭제) */
+  admin: boolean;
   vis: TrackVisibility;
   /** 표시할 자켓 URL (비공개는 인증 object URL · 없으면 빈 문자열) */
   jacket: string;
@@ -71,6 +75,7 @@ export function SwipeTrackRow({
   active,
   isPlaying,
   mine,
+  admin,
   vis,
   jacket,
   busy,
@@ -91,6 +96,8 @@ export function SwipeTrackRow({
 
   const isFirestore = track.source === 'firestore';
   const isVideo = track.mediaType === 'video';
+  /** 본인 곡 또는 관리자 타인 곡 — 스와이프 트레이 · ⋯ 버튼 대상 (sample 곡은 둘 다 아님) */
+  const canManage = mine || admin;
   const sub = [track.artist, track.album].filter(Boolean).join(' · ');
   const trayId = `track-actions-${track.id}`;
 
@@ -111,7 +118,7 @@ export function SwipeTrackRow({
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>): void => {
     justDraggedRef.current = false;
-    if (!mine || busy) return;
+    if (!canManage || busy) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     dragRef.current = {
       pointerId: e.pointerId,
@@ -190,21 +197,22 @@ export function SwipeTrackRow({
   };
 
   return (
-    <li className="track-item" data-testid={`track-item-${index}`} data-mine={mine ? 'true' : 'false'}>
+    <li className="track-item" data-testid={`track-item-${index}`} data-mine={mine ? 'true' : 'false'} data-admin={admin ? 'true' : 'false'}>
       <div
         ref={swipeRef}
-        className={`track-swipe${mine && open ? ' is-open' : ''}${dragging ? ' is-dragging' : ''}`}
+        className={`track-swipe${canManage && open ? ' is-open' : ''}${dragging ? ' is-dragging' : ''}`}
         data-testid={`track-swipe-${index}`}
-        data-open={mine && open ? 'true' : 'false'}
+        data-open={canManage && open ? 'true' : 'false'}
+        data-admin={admin ? 'true' : 'false'}
       >
         <div
           ref={surfaceRef}
           className="track-swipe-surface"
           data-testid={`track-swipe-surface-${index}`}
-          onPointerDown={mine ? handlePointerDown : undefined}
-          onPointerMove={mine ? handlePointerMove : undefined}
-          onPointerUp={mine ? (e) => endDrag(e, false) : undefined}
-          onPointerCancel={mine ? (e) => endDrag(e, true) : undefined}
+          onPointerDown={canManage ? handlePointerDown : undefined}
+          onPointerMove={canManage ? handlePointerMove : undefined}
+          onPointerUp={canManage ? (e) => endDrag(e, false) : undefined}
+          onPointerCancel={canManage ? (e) => endDrag(e, true) : undefined}
           onDragStart={(e) => e.preventDefault()}
         >
           <button
@@ -251,7 +259,7 @@ export function SwipeTrackRow({
               </span>
             </span>
           </button>
-          {mine && (
+          {canManage && (
             <button
               type="button"
               className="track-more-btn"
@@ -266,14 +274,15 @@ export function SwipeTrackRow({
             </button>
           )}
         </div>
-        {mine && (
+        {canManage && (
           <div
             id={trayId}
             className="track-swipe-actions"
             role="group"
             aria-label={t('swipeActionsAria')}
             aria-hidden={open ? undefined : true}
-            data-testid={`track-own-actions-${index}`}
+            data-testid={admin ? `track-admin-actions-${index}` : `track-own-actions-${index}`}
+            data-admin={admin ? 'true' : 'false'}
           >
             <button
               type="button"
@@ -287,20 +296,38 @@ export function SwipeTrackRow({
             >
               {vis === 'private' ? t('visibilityPublic') : t('visibilityPrivate')}
             </button>
-            <button
-              type="button"
-              className="swipe-action swipe-action-delete"
-              data-testid={`track-delete-${index}`}
-              disabled={busy}
-              tabIndex={open ? 0 : -1}
-              onClick={() => {
-                onOpenChange(false, track.id);
-                onRequestDelete(track);
-              }}
-            >
-              <Icon name="trash" size={15} />
-              <span>{t('trackDelete')}</span>
-            </button>
+            {admin ? (
+              <button
+                type="button"
+                className="swipe-action swipe-action-delete swipe-action-admin-delete"
+                data-testid={`track-admin-delete-${index}`}
+                aria-label={t('adminDeleteAction')}
+                disabled={busy}
+                tabIndex={open ? 0 : -1}
+                onClick={() => {
+                  onOpenChange(false, track.id);
+                  onRequestDelete(track);
+                }}
+              >
+                <Icon name="trash" size={15} />
+                <span>{t('adminDeleteAction')}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="swipe-action swipe-action-delete"
+                data-testid={`track-delete-${index}`}
+                disabled={busy}
+                tabIndex={open ? 0 : -1}
+                onClick={() => {
+                  onOpenChange(false, track.id);
+                  onRequestDelete(track);
+                }}
+              >
+                <Icon name="trash" size={15} />
+                <span>{t('trackDelete')}</span>
+              </button>
+            )}
           </div>
         )}
       </div>

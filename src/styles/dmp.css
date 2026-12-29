@@ -1857,6 +1857,10 @@ html[data-theme='dark'] .menu-danger-btn {
   overflow: hidden;
   isolation: isolate;
 }
+/* PR #20 — 관리자 타인 곡 트레이: `비공개 전환` + `관리자 삭제` 2액션이 잘리지 않도록 폭 확보(행 높이·디자인 토큰 동일) */
+.track-swipe[data-admin='true'] {
+  --swipe-tray-w: 216px;
+}
 .track-swipe-actions {
   position: absolute;
   inset: 0 0 0 auto;
@@ -2344,6 +2348,25 @@ html[data-theme='dark'] .menu-danger-btn {
 .confirm-title {
   font-size: 17px;
   margin: 0 0 6px;
+}
+/* PR #20 — 관리자 삭제 확인 모달 경고 배지 */
+.confirm-admin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(179, 38, 30, 0.42);
+  background: rgba(179, 38, 30, 0.12);
+  color: var(--danger);
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+}
+.confirm-modal.is-admin {
+  border-color: rgba(179, 38, 30, 0.38);
 }
 .confirm-desc {
   margin: 0 0 14px;
