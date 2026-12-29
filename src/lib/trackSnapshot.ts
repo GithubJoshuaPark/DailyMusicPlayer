@@ -50,6 +50,9 @@ function toMeta(track: Track): Track {
   if (track.pack) meta.pack = track.pack;
   if (track.originalFileName) meta.originalFileName = track.originalFileName;
   if (track.storagePaths) meta.storagePaths = { ...track.storagePaths };
+  /* PR #23 — 곡별 revision · updatedAt 도 오프라인 스냅샷에 함께 저장 */
+  if (typeof track.revision === 'number' && Number.isInteger(track.revision) && track.revision >= 1) meta.revision = track.revision;
+  if (typeof track.updatedAt === 'number' && Number.isFinite(track.updatedAt)) meta.updatedAt = track.updatedAt;
   return meta;
 }
 
@@ -119,6 +122,8 @@ function sanitize(raw: unknown): Track | null {
     if (typeof sp.lrc === 'string' && sp.lrc) out.lrc = sp.lrc;
     if (out.media || out.jacket || out.lrc) tr.storagePaths = out;
   }
+  if (typeof o.revision === 'number' && Number.isInteger(o.revision) && o.revision >= 1) tr.revision = o.revision;
+  if (typeof o.updatedAt === 'number' && Number.isFinite(o.updatedAt)) tr.updatedAt = o.updatedAt;
   return tr;
 }
 

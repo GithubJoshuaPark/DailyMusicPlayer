@@ -41,6 +41,9 @@ import type {
 export const TRACK_TITLE_MAX = 120;
 export const TRACK_ARTIST_MAX = 80;
 export const TRACK_MEMO_MAX = 2000;
+/** PR #23 — HQ `updateTrackMeta` 화이트리스트 한도 */
+export const TRACK_VERSE_REF_MAX = 120;
+export const TRACK_PACK_MAX = 60;
 export const MEDIA_MAX_BYTES = 5 * 1024 * 1024;
 export const JACKET_MAX_BYTES = 2 * 1024 * 1024;
 /** PR #8 — 압축 전 원본 자켓 선택 한도(10MB). 최종 업로드 파일은 반드시 `JACKET_MAX_BYTES`(2MB) 이하 */
@@ -178,6 +181,20 @@ export function adminVisibilityErrorKey(err: unknown): string {
   if (code.includes('not-found')) return 'adminDeleteNotFound';
   if (code.includes('timeout') || code.includes('unavailable') || code.includes('offline') || code.includes('network')) return 'uploadErrNetwork';
   return 'visChangeError';
+}
+
+/** PR #23 — 곡 정보(메타) 수정 오류 키 — HQ `updateTrackMeta` 오류 코드 매핑 */
+export function trackMetaErrorKey(err: unknown): string {
+  if (err instanceof TrackError) return err.i18nKey;
+  const code = errCode(err);
+  if (code.includes('permission-denied')) return 'editErrPermission';
+  if (code.includes('unauthenticated') || code.includes('auth-required')) return 'uploadErrLoginRequired';
+  if (code.includes('invalid-argument') || code.includes('failed-precondition') || code.includes('out-of-range')) return 'editErrInvalid';
+  if (code.includes('not-found')) return 'editErrNotFound';
+  if (code.includes('timeout') || code.includes('deadline-exceeded') || code.includes('unavailable') || code.includes('offline') || code.includes('network')) {
+    return 'editErrNetwork';
+  }
+  return 'editErrGeneric';
 }
 
 /* ------------------------------------------------------------------ *
@@ -697,6 +714,97 @@ export async function updateTrackMemo(track: Track, memo: string): Promise<strin
     throw new TrackError(e instanceof TrackError ? e.i18nKey : 'trackMemoSaveError');
   }
   return value;
+}
+
+/* ------------------------------------------------------------------ *
+ * PR #23 — 곡 정보(메타) 수정 — HQ Callable `updateTrackMeta`
+ * ------------------------------------------------------------------ */
+
+/** 편집 시트가 보내는 화이트리스트 5필드 (HQ `updateTrackMeta` 계약) */
+export interface TrackMetaPatch {
+  title: string;
+  artist?: string;
+  verseRef?: string;
+  pack?: string;
+  memo?: string;
+}
+
+/** HQ `updateTrackMeta` 반환 — 서버가 정규화한 값과 원자 증가된 `revision` */
+export interface TrackMetaUpdateResult {
+  revision: number;
+  title: string;
+  artist: string;
+  verseRef: string;
+  verseKey: string;
+  pack: string;
+  memo: string;
+  /** HQ 가 돌려주면 그 값(ms) · 없으면 클라이언트 수신 시각을 App 이 기록한다 */
+  updatedAt?: number;
+}
+
+/** 클라이언트 UX 검증 (HQ 서버 검증의 사본) — 첫 오류의 i18n 키, 통과면 null */
+export function validateTrackMetaPatch(v: TrackMetaPatch): string | null {
+  const title = String(v.title ?? '').trim();
+  if (!title) return 'uploadErrTitleRequired';
+  if (title.length > TRACK_TITLE_MAX) return 'uploadErrTitleLong';
+  if (String(v.artist ?? '').trim().length > TRACK_ARTIST_MAX) return 'uploadErrArtistLong';
+  if (String(v.verseRef ?? '').trim().length > TRACK_VERSE_REF_MAX) return 'editErrVerseRefLong';
+  if (String(v.pack ?? '').trim().length > TRACK_PACK_MAX) return 'editErrPackLong';
+  if (String(v.memo ?? '').trim().length > TRACK_MEMO_MAX) return 'uploadErrMemoLong';
+  return null;
+}
+
+interface UpdateTrackMetaResponse {
+  success?: boolean;
+  trackId?: string;
+  revision?: number;
+  title?: string;
+  artist?: string;
+  verseRef?: string;
+  verseKey?: string;
+  pack?: string;
+  memo?: string;
+  updatedAt?: number | string;
+}
+
+/**
+ * PR #23 — 본인 또는 관리자 곡 정보 수정 — Callable `updateTrackMeta({ trackId, title, artist, verseRef, pack, memo })` (30초 타임아웃).
+ * HQ 서버가 권한(작성자 또는 admin) · 화이트리스트 5필드 검증 · `verseKey` 재파생 · `revision` 원자 증가 · `updatedAt` 갱신을 수행한다.
+ * 성공하면 서버가 돌려준 `{ revision, title, artist, verseRef, verseKey, pack, memo }` 를 반환한다.
+ */
+export async function updateTrackMeta(track: Track, patch: TrackMetaPatch): Promise<TrackMetaUpdateResult> {
+  const trackId = requireDocId(track);
+  const inv = validateTrackMetaPatch(patch);
+  if (inv) throw new TrackError(inv, 'invalid-argument');
+  const title = String(patch.title ?? '').trim();
+  const artist = String(patch.artist ?? '').trim();
+  const verseRef = String(patch.verseRef ?? '').trim();
+  const pack = String(patch.pack ?? '').trim();
+  const memo = String(patch.memo ?? '').trim();
+  let res: UpdateTrackMetaResponse;
+  try {
+    res = await callFn<UpdateTrackMetaResponse>('updateTrackMeta', { trackId, title, artist, verseRef, pack, memo }, CALL_TIMEOUT_MS);
+  } catch (e) {
+    throw new TrackError(trackMetaErrorKey(e));
+  }
+  const rev = Number(res?.revision);
+  let updatedAt: number | undefined;
+  if (typeof res?.updatedAt === 'number' && Number.isFinite(res.updatedAt)) {
+    updatedAt = res.updatedAt < 1e12 ? res.updatedAt * 1000 : res.updatedAt;
+  } else if (typeof res?.updatedAt === 'string' && res.updatedAt.trim()) {
+    const ms = Date.parse(res.updatedAt);
+    if (Number.isFinite(ms)) updatedAt = ms;
+  }
+  return {
+    revision: Number.isFinite(rev) && rev >= 1 ? Math.floor(rev) : (track.revision ?? 1) + 1,
+    title: typeof res?.title === 'string' && res.title.trim() ? res.title.trim() : title,
+    artist: typeof res?.artist === 'string' ? res.artist.trim() : artist,
+    verseRef: typeof res?.verseRef === 'string' ? res.verseRef.trim() : verseRef,
+    verseKey: typeof res?.verseKey === 'string' ? res.verseKey.trim() : '',
+    pack: typeof res?.pack === 'string' ? res.pack.trim() : pack,
+    memo: typeof res?.memo === 'string' ? res.memo.trim() : memo,
+    updatedAt,
+  };
 }
 
 /* ------------------------------------------------------------------ *

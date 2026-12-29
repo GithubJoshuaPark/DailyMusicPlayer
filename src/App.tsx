@@ -9,6 +9,7 @@ import { AuthModal } from './components/AuthModal';
 import { MoreSheet } from './components/MoreSheet';
 import { FontSelectModal } from './components/FontSelectModal';
 import { UploadSheet } from './components/UploadSheet';
+import { EditTrackSheet } from './components/EditTrackSheet';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { Toast, type ToastState, type ToastTone } from './components/Toast';
 import { Icon } from './components/Icons';
@@ -40,6 +41,7 @@ import {
   updateTrackMemo,
   visibilityErrorKey,
   type ResolvedMedia,
+  type TrackMetaUpdateResult,
 } from './lib/trackStore';
 import type { Track, TrackVisibility } from './types/dmp';
 
@@ -104,6 +106,9 @@ export default function App() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  /** PR #23 — 곡 정보 수정 시트 대상 (본인 곡 또는 관리자 타인 곡) */
+  const [editTrack, setEditTrack] = useState<Track | null>(null);
+  const editAdminMode = !!editTrack && isAdmin && editTrack.authorUid !== auth.user?.uid;
   const [confirmTrack, setConfirmTrack] = useState<Track | null>(null);
   /** PR #20 — 삭제 확인 모달이 관리자 타인 곡 삭제 모드인지 (isAdmin && 작성자 본인 아님) */
   const confirmAdmin = !!confirmTrack && isAdmin && confirmTrack.authorUid !== auth.user?.uid;
@@ -435,6 +440,44 @@ export default function App() {
     [auth.user, isAdmin, showToast, t]
   );
 
+  const handleRequestEdit = useCallback(
+    (track: Track) => {
+      if (!auth.user || track.source !== 'firestore' || !track.docId) return;
+      const isOwner = track.authorUid === auth.user.uid;
+      if (!isOwner && !isAdmin) return;
+      setEditTrack(track);
+    },
+    [auth.user, isAdmin]
+  );
+
+  /** PR #23 — `updateTrackMeta` 성공 결과를 목록 · 오프라인 저장본 · 스냅샷에 즉시 반영 */
+  const handleTrackMetaSaved = useCallback((track: Track, result: TrackMetaUpdateResult) => {
+    const docId = track.docId;
+    if (!docId) return;
+    const revision = result.revision;
+    const updatedAt = result.updatedAt ?? Date.now();
+    const applyMeta = (p: Track): Track =>
+      p.docId === docId
+        ? {
+            ...p,
+            title: result.title,
+            artist: result.artist,
+            verseRef: result.verseRef || undefined,
+            verseKey: result.verseKey || undefined,
+            pack: result.pack || undefined,
+            memo: result.memo || undefined,
+            revision,
+            updatedAt,
+          }
+        : p;
+    const nextRemote = remoteTracksRef.current.map(applyMeta);
+    const nextOffline = offlineTracksRef.current.map(applyMeta);
+    setRemoteTracks(nextRemote);
+    setOfflineTracks(nextOffline);
+    saveTracksMetaSnapshot(nextRemote.length ? nextRemote : nextOffline);
+    setEditTrack(null);
+  }, []);
+
   const handleRequestDelete = useCallback((track: Track) => {
     setConfirmTrack(track);
   }, []);
@@ -615,6 +658,7 @@ export default function App() {
             onSelect={handleSelectTrack}
             onOpenUpload={handleOpenUpload}
             onToggleVisibility={(tr) => void handleToggleVisibility(tr)}
+            onRequestEdit={handleRequestEdit}
             onRequestDelete={handleRequestDelete}
           />
         )}
@@ -641,6 +685,17 @@ export default function App() {
         user={auth.user}
         onOpenAuth={() => setAuthOpen(true)}
         onUploaded={handleUploaded}
+        onToast={showToast}
+      />
+
+      <EditTrackSheet
+        open={editTrack !== null}
+        onClose={() => setEditTrack(null)}
+        t={t}
+        lang={lang}
+        track={editTrack}
+        adminMode={editAdminMode}
+        onSaved={handleTrackMetaSaved}
         onToast={showToast}
       />
 

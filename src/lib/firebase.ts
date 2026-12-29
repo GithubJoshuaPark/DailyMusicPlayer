@@ -601,6 +601,9 @@ export function docToTrack(id: string, d: Record<string, unknown>): Track | null
     pack: str(d.pack) || undefined,
     originalFileName: str(d.originalFileName) || undefined,
     storagePaths,
+    /* PR #23 — 곡별 revision · updatedAt (HQ updateTrackMeta 가 갱신) */
+    revision: typeof d.revision === 'number' && Number.isInteger(d.revision) && d.revision >= 1 ? d.revision : undefined,
+    updatedAt: millis(d.updatedAt) || undefined,
   };
 }
 

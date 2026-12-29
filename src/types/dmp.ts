@@ -77,6 +77,10 @@ export interface Track {
   originalFileName?: string;
   /** 업로드한 Storage 객체 경로 */
   storagePaths?: TrackStoragePaths;
+  /** PR #23 — 곡별 revision (HQ `updateTrackMeta` 가 원자 증가 · 미수정 기존 곡은 없음/1) */
+  revision?: number;
+  /** PR #23 — 마지막 메타 수정 시각(ms) — `updateTrackMeta` 성공 시 갱신 */
+  updatedAt?: number;
 }
 
 /** YouTube 형 댓글 — Firestore `tracks/{trackId}/comments/{commentId}` 정확히 5필드 */

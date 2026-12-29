@@ -9,7 +9,7 @@ import { Icon } from './Icons';
  * PR #16 — 플레이리스트 트랙 행 (좌우 스와이프 액션 트레이)
  *
  *  - 내 곡(Firestore · 작성자 본인) 또는 관리자 타인 곡(PR #20 · !mine && admin)만 `←` 스와이프로 행 우측 뒤의 트레이를 연다.
- *    · 내 곡: `비공개/공개` · `삭제`   · 관리자 타인 곡: `비공개/공개` · `관리자 삭제`
+ *    · 내 곡: `비공개/공개` · `✏️ 수정`(PR #23) · `삭제`   · 관리자 타인 곡: `비공개/공개` · `✏️ 수정`(PR #23) · `관리자 삭제`
  *    · sample 곡은 관리자도 대상이 아니다(Firestore 곡만).
  *  - 세로 스크롤은 방해하지 않는다: 손가락이 8px 넘게 움직였을 때 `|dx| > |dy|` 이면 가로 스와이프,
  *    아니면 이번 제스처를 포기하고 브라우저 스크롤(`touch-action: pan-y`)에 양보한다.
@@ -65,6 +65,8 @@ export interface SwipeTrackRowProps {
   onSwipeStart: (id: string) => void;
   onSelect: (index: number) => void;
   onToggleVisibility: (track: Track) => void;
+  /** PR #23 — 곡 정보 수정 시트 열기 (본인 · 관리자 타인 곡만 노출) */
+  onRequestEdit: (track: Track) => void;
   onRequestDelete: (track: Track) => void;
 }
 
@@ -86,6 +88,7 @@ export function SwipeTrackRow({
   onSwipeStart,
   onSelect,
   onToggleVisibility,
+  onRequestEdit,
   onRequestDelete,
 }: SwipeTrackRowProps) {
   const swipeRef = useRef<HTMLDivElement>(null);
@@ -295,6 +298,20 @@ export function SwipeTrackRow({
               onClick={() => onToggleVisibility(track)}
             >
               {vis === 'private' ? t('visibilityPublic') : t('visibilityPrivate')}
+            </button>
+            <button
+              type="button"
+              className="swipe-action swipe-action-edit"
+              data-testid={`track-edit-${index}`}
+              aria-label={t('trackEditAction')}
+              disabled={busy}
+              tabIndex={open ? 0 : -1}
+              onClick={() => {
+                onOpenChange(false, track.id);
+                onRequestEdit(track);
+              }}
+            >
+              <span>{t('trackEditAction')}</span>
             </button>
             {admin ? (
               <button
