@@ -7,13 +7,14 @@ import { Icon } from './Icons';
 
 /**
  * PR #16 — 플레이리스트 트랙 행 (좌우 스와이프 액션 트레이)
+ * PR #24 — 모든 곡 행으로 확장: `📄 가사` 읽기 전용 가사 모달
  *
- *  - 내 곡(Firestore · 작성자 본인) 또는 관리자 타인 곡(PR #20 · !mine && admin)만 `←` 스와이프로 행 우측 뒤의 트레이를 연다.
- *    · 내 곡: `비공개/공개` · `✏️ 수정`(PR #23) · `삭제`   · 관리자 타인 곡: `비공개/공개` · `✏️ 수정`(PR #23) · `관리자 삭제`
- *    · sample 곡은 관리자도 대상이 아니다(Firestore 곡만).
+ *  - 본인 곡(`mine`) 또는 관리자 타인 곡(`admin`): `←` 스와이프/`⋯` 트레이에 4버튼 —
+ *    `📄 가사` · `🔒 비공개/🌐 공개` · `✏️ 수정` · `삭제`(관리자 타인 곡은 `관리자 삭제`).
+ *  - 일반/타인/샘플 곡(`!canManage`): `←` 스와이프와 우측 `⋯` 를 활성화하고 `📄 가사` 1버튼 트레이만 노출한다.
  *  - 세로 스크롤은 방해하지 않는다: 손가락이 8px 넘게 움직였을 때 `|dx| > |dy|` 이면 가로 스와이프,
  *    아니면 이번 제스처를 포기하고 브라우저 스크롤(`touch-action: pan-y`)에 양보한다.
- *  - 데스크톱·접근성 폴백: 내 곡 우측 `⋯` 버튼(44×44 · `aria-expanded` · `aria-controls`)으로도 여닫는다.
+ *  - 데스크톱·접근성 폴백: 모든 곡 우측 `⋯` 버튼(44×44 · `aria-expanded` · `aria-controls`)으로도 여닫는다.
  *  - `→` 방향 스와이프 · 같은 행/다른 행 탭 · 바깥 탭 → 트레이 닫힘 (동시에 최대 1행만 열림 — 열림 상태는 부모가 소유).
  *  - 삭제는 기존 `onRequestDelete` → `ConfirmDialog` 확인 절차를 그대로 거친다.
  *  - `prefers-reduced-motion: reduce` 는 CSS(`dmp.css`)에서 전환 시간을 0.01ms 로 줄여 즉시 이동한다.
@@ -46,9 +47,9 @@ export interface SwipeTrackRowProps {
   index: number;
   active: boolean;
   isPlaying: boolean;
-  /** 작성자 본인 Firestore 곡 → 스와이프 트레이 · ⋯ 버튼 노출 (비공개 전환 + 삭제) */
+  /** 작성자 본인 Firestore 곡 → 4버튼 트레이 (가사 + 비공개 전환 + 수정 + 삭제) */
   mine: boolean;
-  /** PR #20 — 관리자가 타인 Firestore 곡을 관리(!isOwner && isAdmin) → 같은 트레이 · ⋯ 노출 (비공개 전환 + 관리자 삭제) */
+  /** PR #20 — 관리자가 타인 Firestore 곡을 관리(!isOwner && isAdmin) → 4버튼 트레이 (가사 + 비공개 전환 + 수정 + 관리자 삭제) */
   admin: boolean;
   vis: TrackVisibility;
   /** 표시할 자켓 URL (비공개는 인증 object URL · 없으면 빈 문자열) */
@@ -68,6 +69,8 @@ export interface SwipeTrackRowProps {
   /** PR #23 — 곡 정보 수정 시트 열기 (본인 · 관리자 타인 곡만 노출) */
   onRequestEdit: (track: Track) => void;
   onRequestDelete: (track: Track) => void;
+  /** PR #24 — 읽기 전용 가사 모달 열기 (모든 곡) */
+  onRequestLyrics: (track: Track) => void;
 }
 
 export function SwipeTrackRow({
@@ -90,6 +93,7 @@ export function SwipeTrackRow({
   onToggleVisibility,
   onRequestEdit,
   onRequestDelete,
+  onRequestLyrics,
 }: SwipeTrackRowProps) {
   const swipeRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -99,7 +103,7 @@ export function SwipeTrackRow({
 
   const isFirestore = track.source === 'firestore';
   const isVideo = track.mediaType === 'video';
-  /** 본인 곡 또는 관리자 타인 곡 — 스와이프 트레이 · ⋯ 버튼 대상 (sample 곡은 둘 다 아님) */
+  /** 본인 곡 또는 관리자 타인 곡 — 4버튼 트레이 (sample 곡은 둘 다 아님 → 가사 1버튼) */
   const canManage = mine || admin;
   const sub = [track.artist, track.album].filter(Boolean).join(' · ');
   const trayId = `track-actions-${track.id}`;
@@ -121,7 +125,7 @@ export function SwipeTrackRow({
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>): void => {
     justDraggedRef.current = false;
-    if (!canManage || busy) return;
+    if (canManage && busy) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     dragRef.current = {
       pointerId: e.pointerId,
@@ -199,23 +203,29 @@ export function SwipeTrackRow({
     onSelect(index);
   };
 
+  const handleLyricsClick = (): void => {
+    onOpenChange(false, track.id);
+    onRequestLyrics(track);
+  };
+
   return (
     <li className="track-item" data-testid={`track-item-${index}`} data-mine={mine ? 'true' : 'false'} data-admin={admin ? 'true' : 'false'}>
       <div
         ref={swipeRef}
-        className={`track-swipe${canManage && open ? ' is-open' : ''}${dragging ? ' is-dragging' : ''}`}
+        className={`track-swipe${open ? ' is-open' : ''}${dragging ? ' is-dragging' : ''}`}
         data-testid={`track-swipe-${index}`}
-        data-open={canManage && open ? 'true' : 'false'}
+        data-open={open ? 'true' : 'false'}
         data-admin={admin ? 'true' : 'false'}
+        data-can-manage={canManage ? 'true' : 'false'}
       >
         <div
           ref={surfaceRef}
           className="track-swipe-surface"
           data-testid={`track-swipe-surface-${index}`}
-          onPointerDown={canManage ? handlePointerDown : undefined}
-          onPointerMove={canManage ? handlePointerMove : undefined}
-          onPointerUp={canManage ? (e) => endDrag(e, false) : undefined}
-          onPointerCancel={canManage ? (e) => endDrag(e, true) : undefined}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={(e) => endDrag(e, false)}
+          onPointerCancel={(e) => endDrag(e, true)}
           onDragStart={(e) => e.preventDefault()}
         >
           <button
@@ -262,91 +272,101 @@ export function SwipeTrackRow({
               </span>
             </span>
           </button>
+          <button
+            type="button"
+            className="track-more-btn"
+            data-testid={`track-more-${index}`}
+            aria-label={t('trackMoreAria', { title: track.title })}
+            aria-expanded={open}
+            aria-controls={trayId}
+            disabled={canManage && busy}
+            onClick={() => onOpenChange(!open, track.id)}
+          >
+            <Icon name="more" size={20} />
+          </button>
+        </div>
+        <div
+          id={trayId}
+          className={`track-swipe-actions${canManage ? '' : ' track-swipe-actions-lyrics'}`}
+          role="group"
+          aria-label={canManage ? t('swipeActionsAria') : t('lyricsModalAria')}
+          aria-hidden={open ? undefined : true}
+          data-testid={canManage ? (admin ? `track-admin-actions-${index}` : `track-own-actions-${index}`) : `track-lyrics-actions-${index}`}
+          data-admin={admin ? 'true' : 'false'}
+        >
+          <button
+            type="button"
+            className="swipe-action swipe-action-lyrics"
+            data-testid={`track-lyrics-${index}`}
+            aria-label={t('lyricsViewAria', { title: track.title })}
+            tabIndex={open ? 0 : -1}
+            onClick={handleLyricsClick}
+          >
+            <span>{t('lyricsAction')}</span>
+          </button>
           {canManage && (
-            <button
-              type="button"
-              className="track-more-btn"
-              data-testid={`track-more-${index}`}
-              aria-label={t('trackMoreAria', { title: track.title })}
-              aria-expanded={open}
-              aria-controls={trayId}
-              disabled={busy}
-              onClick={() => onOpenChange(!open, track.id)}
-            >
-              <Icon name="more" size={20} />
-            </button>
+            <>
+              <button
+                type="button"
+                className="swipe-action swipe-action-vis"
+                data-testid={`track-vis-toggle-${index}`}
+                data-next={vis === 'private' ? 'public' : 'private'}
+                aria-label={vis === 'private' ? t('visToggleToPublic') : t('visToggleToPrivate')}
+                disabled={busy}
+                tabIndex={open ? 0 : -1}
+                onClick={() => onToggleVisibility(track)}
+              >
+                {vis === 'private' ? t('visibilityPublic') : t('visibilityPrivate')}
+              </button>
+              <button
+                type="button"
+                className="swipe-action swipe-action-edit"
+                data-testid={`track-edit-${index}`}
+                aria-label={t('trackEditAction')}
+                disabled={busy}
+                tabIndex={open ? 0 : -1}
+                onClick={() => {
+                  onOpenChange(false, track.id);
+                  onRequestEdit(track);
+                }}
+              >
+                <span>{t('trackEditAction')}</span>
+              </button>
+              {admin ? (
+                <button
+                  type="button"
+                  className="swipe-action swipe-action-delete swipe-action-admin-delete"
+                  data-testid={`track-admin-delete-${index}`}
+                  aria-label={t('adminDeleteAction')}
+                  disabled={busy}
+                  tabIndex={open ? 0 : -1}
+                  onClick={() => {
+                    onOpenChange(false, track.id);
+                    onRequestDelete(track);
+                  }}
+                >
+                  <Icon name="trash" size={15} />
+                  <span>{t('adminDeleteAction')}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="swipe-action swipe-action-delete"
+                  data-testid={`track-delete-${index}`}
+                  disabled={busy}
+                  tabIndex={open ? 0 : -1}
+                  onClick={() => {
+                    onOpenChange(false, track.id);
+                    onRequestDelete(track);
+                  }}
+                >
+                  <Icon name="trash" size={15} />
+                  <span>{t('trackDelete')}</span>
+                </button>
+              )}
+            </>
           )}
         </div>
-        {canManage && (
-          <div
-            id={trayId}
-            className="track-swipe-actions"
-            role="group"
-            aria-label={t('swipeActionsAria')}
-            aria-hidden={open ? undefined : true}
-            data-testid={admin ? `track-admin-actions-${index}` : `track-own-actions-${index}`}
-            data-admin={admin ? 'true' : 'false'}
-          >
-            <button
-              type="button"
-              className="swipe-action swipe-action-vis"
-              data-testid={`track-vis-toggle-${index}`}
-              data-next={vis === 'private' ? 'public' : 'private'}
-              aria-label={vis === 'private' ? t('visToggleToPublic') : t('visToggleToPrivate')}
-              disabled={busy}
-              tabIndex={open ? 0 : -1}
-              onClick={() => onToggleVisibility(track)}
-            >
-              {vis === 'private' ? t('visibilityPublic') : t('visibilityPrivate')}
-            </button>
-            <button
-              type="button"
-              className="swipe-action swipe-action-edit"
-              data-testid={`track-edit-${index}`}
-              aria-label={t('trackEditAction')}
-              disabled={busy}
-              tabIndex={open ? 0 : -1}
-              onClick={() => {
-                onOpenChange(false, track.id);
-                onRequestEdit(track);
-              }}
-            >
-              <span>{t('trackEditAction')}</span>
-            </button>
-            {admin ? (
-              <button
-                type="button"
-                className="swipe-action swipe-action-delete swipe-action-admin-delete"
-                data-testid={`track-admin-delete-${index}`}
-                aria-label={t('adminDeleteAction')}
-                disabled={busy}
-                tabIndex={open ? 0 : -1}
-                onClick={() => {
-                  onOpenChange(false, track.id);
-                  onRequestDelete(track);
-                }}
-              >
-                <Icon name="trash" size={15} />
-                <span>{t('adminDeleteAction')}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="swipe-action swipe-action-delete"
-                data-testid={`track-delete-${index}`}
-                disabled={busy}
-                tabIndex={open ? 0 : -1}
-                onClick={() => {
-                  onOpenChange(false, track.id);
-                  onRequestDelete(track);
-                }}
-              >
-                <Icon name="trash" size={15} />
-                <span>{t('trackDelete')}</span>
-              </button>
-            )}
-          </div>
-        )}
       </div>
     </li>
   );
