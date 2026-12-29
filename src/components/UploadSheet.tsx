@@ -9,8 +9,8 @@
  *  · 자켓 선택 시 `compressJacketImage()` 로 비동기 압축(1024px · q=0.82). 압축 중에는 표시줄에 `원본크기 → 압축 중…`, 완료 후 `이름 · 원본크기 → 압축크기`.
  */
 
-import { useEffect, useRef, useState } from 'react';
-import type { AuthUser, Track, TrackVisibility } from '../types/dmp';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { AuthUser, Track, TrackVisibility, UiLang } from '../types/dmp';
 import type { Translate } from '../hooks/useI18n';
 import {
   JACKET_INPUT_MAX_BYTES,
@@ -34,6 +34,15 @@ import {
 import { compressJacketImage, compressedInfo, type JacketCompressionInfo } from '../lib/imageCompress';
 import { analyzeJacketIsDark, type JacketThemeResult } from '../lib/jacketTheme';
 import { parseVerseRef } from '../lib/verseRefParser';
+import {
+  findVerseInIndex,
+  loadVerseIndex,
+  readCachedVerseIndex,
+  searchVerses,
+  verseDisplayReference,
+  type VerseIndex,
+  type VerseIndexVerse,
+} from '../lib/verseIndexClient';
 import { BottomSheet } from './BottomSheet';
 import { Icon } from './Icons';
 
@@ -41,6 +50,7 @@ interface UploadSheetProps {
   open: boolean;
   onClose: () => void;
   t: Translate;
+  lang: UiLang;
   user: AuthUser | null;
   onOpenAuth: () => void;
   onUploaded: (track: Track) => void;
@@ -66,12 +76,18 @@ function statusKey(status: UploadStageStatus): string {
   return 'uploadStatusIdle';
 }
 
-export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, onToast }: UploadSheetProps) {
+export function UploadSheet({ open, onClose, t, lang, user, onOpenAuth, onUploaded, onToast }: UploadSheetProps) {
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
   /* PR #15 — 성구 참조(선택) · 팩(선택): 파일명(없으면 제목·아티스트)에서 자동 프리필 · 사용자가 자유롭게 수정/삭제 가능 */
   const [verseRef, setVerseRef] = useState('');
   const [pack, setPack] = useState('');
+  /** PR #17 — 정본 verse-index(자동완성 · 팩 빠른 선택 · 오타 경고). 없으면 null 로 조용히 폴백 */
+  const [verseIndex, setVerseIndex] = useState<VerseIndex | null>(null);
+  /** PR #17 — 자동완성 후보를 탭해 고른 정본 표준 키(직접 수정하면 해제) */
+  const [selectedVerseKey, setSelectedVerseKey] = useState<string | null>(null);
+  /** PR #17 — 성구 참조 추천 목록 열림 여부 */
+  const [verseSuggestOpen, setVerseSuggestOpen] = useState(false);
   const [memo, setMemo] = useState('');
   const [visibility, setVisibility] = useState<TrackVisibility>('private');
   const [mediaFile, setMediaFile] = useState<File | null>(null);
@@ -110,6 +126,8 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
     setArtist('');
     setVerseRef('');
     setPack('');
+    setSelectedVerseKey(null);
+    setVerseSuggestOpen(false);
     verseEditedRef.current = false;
     packEditedRef.current = false;
     verseAutoSourceRef.current = null;
@@ -130,6 +148,20 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
     if (lrcRef.current) lrcRef.current.value = '';
   }, [open]);
 
+  /* PR #17 — 시트가 열리면 정본 verse-index 로드. 캐시가 있으면 즉시 보여 주고, 404/오프라인/실패는 조용히 null 폴백 */
+  useEffect(() => {
+    if (!open || !user) return;
+    let alive = true;
+    const cached = readCachedVerseIndex();
+    if (cached) setVerseIndex(cached);
+    void loadVerseIndex().then((idx) => {
+      if (alive && idx) setVerseIndex(idx);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [open, user]);
+
   const handleClose = (): void => {
     if (busy) return;
     onClose();
@@ -147,6 +179,7 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
     if (parsed.verseRef && parsed.verseKey && (force || !verseEditedRef.current)) {
       if (source === 'file' || force || verseAutoSourceRef.current !== 'file') {
         setVerseRef(parsed.verseRef);
+        setSelectedVerseKey(null);
         verseAutoSourceRef.current = source;
         applied = true;
       }
@@ -167,6 +200,7 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
     verseEditedRef.current = false;
     packEditedRef.current = false;
     verseAutoSourceRef.current = null;
+    setVerseSuggestOpen(false);
     const fromFile = applyVerseParse(file.name, 'file', true);
     if (!fromFile) {
       const fromTitle = applyVerseParse(title, 'title', true);
@@ -234,7 +268,7 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
       setErrorKey('uploadErrLoginRequired');
       return;
     }
-    const values: UploadFormValues = { title, artist, memo, visibility, mediaFile, jacketFile, lrcFile, verseRef, pack, originalFileName: mediaFile ? mediaFile.name : '' };
+    const values: UploadFormValues = { title, artist, memo, visibility, mediaFile, jacketFile, lrcFile, verseRef, verseKey: selectedVerseKey ?? undefined, pack, originalFileName: mediaFile ? mediaFile.name : '' };
     const jacketIsDark = typeof jacketTheme?.isDark === 'boolean' ? jacketTheme.isDark : undefined;
     /* 원본 자켓이 선택 단계에서 거절된 경우(타입 · 10MB 초과) 그 오류를 먼저 보여 준다 — 아니면 압축 결과(≤2MB)를 검증 */
     const invalid = (jacketSource ? validateJacketSourceFile(jacketSource) : null) ?? validateUploadForm(values);
@@ -268,8 +302,30 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
 
   const titleLen = title.trim().length;
   const memoLen = memo.length;
-  /* PR #15 — 입력한 성구 참조가 표준 키로 읽히면 미리보기(`표준 키: 1cor-2-12`) */
-  const verseKeyPreview = verseRef.trim() ? parseVerseRef(verseRef).verseKey : null;
+  /* PR #15 — 입력한 성구 참조가 표준 키로 읽히면 미리보기(`표준 키: 1cor-2-12`) · PR #17 자동완성 선택 시 정본 키 우선 */
+  const verseKeyPreview = selectedVerseKey ?? (verseRef.trim() ? parseVerseRef(verseRef).verseKey : null);
+  /* PR #17 — 정본 인덱스가 로드돼 있을 때만 추천 목록 · 오타 경고(차단 없음) */
+  const verseSuggestions = useMemo(() => {
+    if (!verseIndex || !verseSuggestOpen) return [];
+    const q = verseRef.trim();
+    if (!q) return [];
+    return searchVerses(verseIndex, q, 6);
+  }, [verseIndex, verseRef, verseSuggestOpen]);
+  const verseWarning = Boolean(
+    verseIndex && verseRef.trim() && !findVerseInIndex(verseIndex, { verseRef, verseKey: selectedVerseKey })
+  );
+
+  /** PR #17 — 추천 후보 탭: verseRef · 표준 키(verseKey) · packCode 한 번에 입력 */
+  const selectVerseSuggestion = (verse: VerseIndexVerse): void => {
+    verseEditedRef.current = true;
+    packEditedRef.current = true;
+    setVerseRef(verseDisplayReference(verse, lang));
+    setSelectedVerseKey(verse.verseKey);
+    if (verse.packCode) setPack(verse.packCode);
+    setVerseSuggestOpen(false);
+    setErrorKey('');
+    verseAutoSourceRef.current = null;
+  };
 
   /* 자켓 표시줄 — `이름 · 원본 크기 → 압축 크기` (압축 중에는 `→ 압축 중…`) */
   const jacketEmpty = !jacketSource && !jacketFile;
@@ -369,7 +425,14 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
           </div>
 
           {/* PR #15 — 성구 참조(선택) · 팩(선택): 파일명(dbt60-…)이나 제목에서 자동 프리필 · 직접 수정/삭제 가능 */}
-          <div className="upload-field">
+          {/* PR #17 — 정본 verse-index 자동완성(최대 6건) · 부드러운 오타 경고(업로드 차단 없음) */}
+          <div
+            className="upload-field"
+            onBlur={(e) => {
+              const next = e.relatedTarget as Node | null;
+              if (!e.currentTarget.contains(next)) setVerseSuggestOpen(false);
+            }}
+          >
             <label className="upload-label" htmlFor="upload-verse-ref-input">
               {t('uploadFieldVerseRef')}
             </label>
@@ -383,18 +446,67 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
               autoComplete="off"
               maxLength={80}
               disabled={busy}
+              aria-autocomplete="list"
+              aria-controls="upload-verse-suggestions"
+              aria-expanded={verseSuggestions.length > 0}
+              onFocus={() => {
+                if (verseIndex && verseRef.trim()) setVerseSuggestOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setVerseSuggestOpen(false);
+              }}
               onChange={(e) => {
+                const v = e.target.value;
                 verseEditedRef.current = true;
-                setVerseRef(e.target.value);
+                setSelectedVerseKey(null);
+                setVerseRef(v);
+                setVerseSuggestOpen(Boolean(v.trim()));
                 setErrorKey('');
               }}
             />
+            {verseSuggestions.length > 0 && (
+              <ul
+                className="upload-verse-suggestions"
+                id="upload-verse-suggestions"
+                data-testid="upload-verse-suggestions"
+                role="listbox"
+                aria-label={t('uploadVerseSuggestAria')}
+              >
+                {verseSuggestions.map((v, i) => (
+                  <li key={`${v.id}-${i}`} role="presentation">
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      className="upload-verse-suggestion"
+                      data-testid={`upload-verse-suggestion-${i}`}
+                      data-verse-key={v.verseKey}
+                      data-pack-code={v.packCode}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => selectVerseSuggestion(v)}
+                    >
+                      <span className="upload-verse-suggestion-main">{v.reference}</span>
+                      <span className="upload-verse-suggestion-sub">{v.englishReference}</span>
+                      <span className="upload-verse-suggestion-meta">
+                        {v.verseKey}
+                        {v.packCode ? ` · ${v.packCode}` : ''}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <span className="upload-hint" data-testid="upload-verse-ref-hint">
               {t('uploadVerseRefHint')}
             </span>
             {verseKeyPreview && (
               <span className="upload-verse-key" data-testid="upload-verse-key" data-key={verseKeyPreview}>
                 {t('uploadVerseKeyLabel', { key: verseKeyPreview })}
+              </span>
+            )}
+            {verseWarning && (
+              <span className="upload-verse-warning" role="status" data-testid="upload-verse-warning">
+                {t('uploadVerseNotInIndex')}
               </span>
             )}
           </div>
@@ -411,6 +523,7 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
               value={pack}
               placeholder={t('uploadPackPlaceholder')}
               autoComplete="off"
+              list={verseIndex && verseIndex.packs.length ? 'upload-pack-datalist' : undefined}
               maxLength={40}
               disabled={busy}
               onChange={(e) => {
@@ -419,6 +532,45 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
                 setErrorKey('');
               }}
             />
+            {verseIndex && verseIndex.packs.length > 0 && (
+              <datalist id="upload-pack-datalist">
+                {verseIndex.packs.map((p) => (
+                  <option key={p.id} value={p.compactId} label={p.title} />
+                ))}
+              </datalist>
+            )}
+            {verseIndex && verseIndex.packs.length > 0 && (
+              <div
+                className="upload-pack-chips"
+                data-testid="upload-pack-chips"
+                role="group"
+                aria-label={t('uploadPackQuickLabel')}
+              >
+                {verseIndex.packs.map((p) => {
+                  const active = pack === p.compactId || (Boolean(p.compactId) && pack.startsWith(`${p.compactId}-`));
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`upload-pack-chip${active ? ' is-active' : ''}`}
+                      data-testid={`upload-pack-chip-${p.compactId}`}
+                      data-pack={p.compactId}
+                      aria-pressed={active}
+                      disabled={busy}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        packEditedRef.current = true;
+                        setPack(p.compactId);
+                        setErrorKey('');
+                      }}
+                    >
+                      <span className="upload-pack-chip-title">{p.title}</span>
+                      <span className="upload-pack-chip-count">{p.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <span className="upload-hint" data-testid="upload-pack-hint">
               {t('uploadPackHint')}
             </span>

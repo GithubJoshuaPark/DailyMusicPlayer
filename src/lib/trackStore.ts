@@ -231,6 +231,8 @@ export interface UploadFormValues {
   lrcFile: File | null;
   /** PR #15 — 성구 참조(선택). 예 `1 Corinthians 2:12` · `고전 2:12` → `verseKey` 도 함께 저장 */
   verseRef?: string;
+  /** PR #17 — 정본 verse-index 자동완성으로 고른 표준 키(선택). 있으면 파생보다 우선 저장 */
+  verseKey?: string;
   /** PR #15 — 팩(선택). 예 `tms60-26` */
   pack?: string;
   /** PR #15 — 원본 미디어 파일명(선택). 예 `dbt60-2026-12-29-tms60-26-1cor2-12.mp3` */
@@ -457,7 +459,9 @@ export async function uploadTrack(input: UploadTrackInput): Promise<UploadTrackR
   const verseRef = String(input.verseRef ?? '').trim();
   const pack = String(input.pack ?? '').trim();
   const originalFileName = String(input.originalFileName ?? '').trim().slice(0, 200);
-  const verseKey = verseRef ? parseVerseRef(verseRef).verseKey : null;
+  /* PR #17 — 자동완성으로 고른 정본 표준 키가 있으면 우선 저장, 없으면 기존처럼 verseRef 에서 파생 */
+  const explicitVerseKey = String(input.verseKey ?? '').trim().toLowerCase();
+  const verseKey = explicitVerseKey || (verseRef ? parseVerseRef(verseRef).verseKey : null);
   try {
     const fb = await getFirebase();
     const F = fb.fsMod;
