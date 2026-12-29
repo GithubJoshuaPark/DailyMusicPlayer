@@ -179,6 +179,24 @@ async function idbPut(db: IDBDatabase, record: MediaCacheRecord): Promise<boolea
   }
 }
 
+/**
+ * PR #26 — IndexedDB 저장(idbPut) + LRU 상한(enforceCap)을 **백그라운드(fire-and-forget)** 로 실행한다.
+ *  · 호출부는 네트워크 fetch 성공 직후 메모리 캐시(`lrcTexts` / `objectUrls`)에 저장하고 즉시 반환한다.
+ *  · 저장 실패 · IndexedDB 불가는 기존과 동일하게 조용히 삼켜 재생/가사 표시를 막지 않는다.
+ */
+function persistInBackground(record: MediaCacheRecord): void {
+  void (async () => {
+    try {
+      const db = await openDb();
+      if (!db) return;
+      await idbPut(db, record);
+      await enforceCap(db);
+    } catch {
+      /* IndexedDB 실패해도 이번 세션 메모리 캐시로 계속 재생/표시 */
+    }
+  })();
+}
+
 async function idbDeleteMany(db: IDBDatabase, keys: string[]): Promise<void> {
   if (!keys.length) return;
   try {
@@ -323,15 +341,8 @@ export function fetchAndCacheMedia(key: string, trackId: string, kind: MediaCach
         contentType,
         lastUsedAt: Date.now(),
       };
-      try {
-        const db2 = await openDb();
-        if (db2) {
-          await idbPut(db2, record);
-          await enforceCap(db2);
-        }
-      } catch {
-        /* IndexedDB 실패해도 이번 세션 메모리 Object URL 로 계속 재생 */
-      }
+      // PR #26 — idbPut + enforceCap 은 await 하지 않고 백그라운드로 실행 → Object URL 즉시 반환
+      persistInBackground(record);
       return objUrl;
     } catch {
       return url;
@@ -429,25 +440,17 @@ export function loadLrcForTrack(track: Track | null | undefined): Promise<LrcLoa
       if (fetched.status !== 'ok') return fetched;
       const text = fetched.text;
       lrcTexts.set(key, { text, trackId: track.id });
-      try {
-        const db = await openDb();
-        if (db) {
-          const blob = new Blob([text], { type: LRC_CONTENT_TYPE });
-          const record: MediaCacheRecord = {
-            key,
-            trackId: track.id,
-            kind: 'lrc',
-            blob,
-            size: blob.size,
-            contentType: LRC_CONTENT_TYPE,
-            lastUsedAt: Date.now(),
-          };
-          await idbPut(db, record);
-          await enforceCap(db);
-        }
-      } catch {
-        /* IndexedDB 실패해도 이번 세션 메모리 텍스트로 계속 표시 */
-      }
+      // PR #26 — 메모리 저장 직후 가사를 즉시 반환 · idbPut + enforceCap 은 백그라운드(fire-and-forget)
+      const blob = new Blob([text], { type: LRC_CONTENT_TYPE });
+      persistInBackground({
+        key,
+        trackId: track.id,
+        kind: 'lrc',
+        blob,
+        size: blob.size,
+        contentType: LRC_CONTENT_TYPE,
+        lastUsedAt: Date.now(),
+      });
       return { status: 'ok', text };
     } catch {
       return { status: 'error' };
