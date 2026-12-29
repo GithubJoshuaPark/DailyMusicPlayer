@@ -9,7 +9,7 @@ interface PlaylistTabProps {
   tracks: Track[];
   currentIndex: number;
   isPlaying: boolean;
-  source: 'sample' | 'firestore';
+  source: 'sample' | 'firestore' | 'offline';
   user: AuthUser | null;
   /** 비공개 트랙(작성자 본인)의 인증된 자켓 object URL (track.id → blob URL) */
   jacketOverrides?: Record<string, string>;
@@ -141,7 +141,7 @@ export function PlaylistTab({
           {narrowed ? `${t('trackCount', { n: filtered.length })} / ${t('trackCount', { n: tracks.length })}` : t('trackCount', { n: tracks.length })}
         </span>
         <span className="source-chip" data-testid="playlist-source" data-source={source}>
-          {source === 'firestore' ? t('sourceFirestore') : t('sourceSample')}
+          {source === 'firestore' ? t('sourceFirestore') : source === 'offline' ? t('sourceOffline') : t('sourceSample')}
         </span>
       </div>
 

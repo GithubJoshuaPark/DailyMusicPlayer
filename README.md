@@ -5,7 +5,9 @@
 - 라이브: https://githubjoshuapark.github.io/DailyMusicPlayer/
 - 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR)
 
-## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11 · PR #12)
+## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11 · PR #12 · PR #13 · PR #14)
+
+- ✈️ **비행기 모드 오프라인 메타 스냅샷(PR #14)** — Firestore `tracks` 조회가 성공하면 **공개(`visibility === 'public'`) 곡만** 추려 경량 메타(`title · artist · audioSrc · jacketSrc · lrc · isDark · durationSec · authorUid …`)를 `localStorage.dmp_tracks_meta_v1` 에 저장합니다(비공개 곡 0건 · 파싱 실패·용량 초과는 조용히 무시) · 오프라인/타임아웃/실패로 재실행하면 로컬 샘플 대신 마지막 공개 플레이리스트를 복원(`출처 칩: 오프라인 저장본` · i18n v8)하고, IndexedDB `dmp_media_cache_v1` 에 캐시된 곡은 `blob:` URL 로 자켓·가사·재생까지 이어집니다 · 스냅샷도 없을 때만 기존 `SAMPLE_TRACKS` 폴백 · 최신화는 업로드·공개 범위 전환·삭제·메모마다 자동
 
 - 🌗 **곡별 자켓 동적 테마 + Fade-in/Fade-out(PR #12)** — 자켓의 WCAG 상대 휘도를 `64×64` 캔버스로 분석해 `luminance < 0.45 → isDark: true` 로 판정합니다 · 곡 선택(대기) · `play` · `finished(ended)` 때마다 그 곡의 자켓에 맞춰 라이트 ↔ 다크를 부드럽게 자동 전환합니다(`.theme-fade-layer` 배경 그라디언트 크로스페이드 + `0.65s cubic-bezier(0.22,1,0.36,1)` 표면 전환 · `.player-bg-img` 이전 자켓 `is-leaving` fade-out + 새 자켓 `is-entering` fade-in keyframes · `prefers-reduced-motion` 존중) · 헤더 🌙/☀️ 또는 더보기 테마 버튼으로 직접 토글하면 **현재 곡에 한해 수동 값 우선**(자동 전환은 `localStorage` 기본 테마를 덮어쓰지 않음)하고 다음 곡에서 다시 자동 매칭합니다 · 더보기 `자켓 테마 자동 전환` 스위치(기본 ON · `daily-music-player:auto-jacket-theme`)로 OFF 하면 곡이 바뀌어도 테마를 고정합니다 · `track.isDark` 가 없는 기존 트랙은 자켓을 1회 로컬 분석해 폴백하고 실패 시 기존 테마를 유지합니다 · 업로드 시 자켓을 고르면 압축과 함께 분석해 미리보기 표시줄에 `🌙 다크` / `☀️ 라이트` 배지를 보여 주고 `tracks/{id}.isDark`(boolean · 자켓 없으면 생략 · `firestore.rules` 변경 0)로 저장합니다 · i18n v7(248키 × ko/en/ja)
 
@@ -29,7 +31,7 @@
 - 📝 **메모** — 원곡 작성자는 Firestore `tracks/{id}.memo` 저장·수정(≤2,000자) · 샘플 트랙은 기존 로컬 메모 그대로
 - 💬 **YouTube형 댓글** — 공개 트랙 최신 20건 + `더 보기` 페이지네이션 · 작성(1~1,000자) · 본인 수정/삭제 · 원곡 작성자 타인 댓글 삭제 · 비공개/샘플 트랙 안내
 - 👤 **로그인(Firebase `joshua-24f46`)** — Google 계정 · 이메일/비밀번호(인증 메일) · 비밀번호 재설정 · 로그아웃 · 세션 복원
-- 🗂️ **Firestore `tracks` 조회** — 공개 트랙 + 로그인 사용자의 내 곡(비공개 포함) · 규칙 오류/오프라인이면 로컬 샘플 트랙으로 완벽 폴백
+- 🗂️ **Firestore `tracks` 조회** — 공개 트랙 + 로그인 사용자의 내 곡(비공개 포함) · 규칙 오류/오프라인이면 PR #14 공개 스냅샷(`dmp_tracks_meta_v1`) 복원 → 스냅샷도 없을 때만 로컬 샘플 트랙 폴백
 - 👓 **노안 배려 & 감각** — 글자 크기 4단계(기본 +2px) · 손글씨체 6종 + 기본 정자체(손글씨는 앱 전체 Bold 700) · 라이트/다크 · 유리(glass) 카드 · 390×844 모바일 우선 · 가로 넘침 0px
 - 🌐 **UI i18n** — `data/daily-music-player_i18n.json` (`ko / en / ja`)
 - 📲 **PWA** — `public/sw.js`(캐시 이름 빌드 시 `dmp-YYYYMMDD-HHmmss-shortSha` 자동 주입) · manifest · 아이콘(피치 헤드폰 턴테이블 요정 — `apple-touch-icon.png` 180 · `icon-192.png` · `icon-512.png` · `favicon-32.png`)
