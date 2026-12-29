@@ -1,7 +1,7 @@
 {
   "projectId": "daily-music-player",
-  "version": 10,
-  "updatedAt": "2026-12-29T15:33:00+09:00",
+  "version": 11,
+  "updatedAt": "2026-12-29T16:03:52+09:00",
   "defaultLang": "ko",
   "langs": [
     "ko",
@@ -267,7 +267,10 @@
       "uploadPackHint": "파일명에서 팩 이름을 자동으로 채워요",
       "uploadVerseKeyLabel": "표준 키: {key}",
       "swipeActionsAria": "곡 관리 액션",
-      "trackMoreAria": "{title} 곡 관리 메뉴"
+      "trackMoreAria": "{title} 곡 관리 메뉴",
+      "uploadVerseNotInIndex": "정본 인덱스에 없는 구절이에요 (자유 곡은 그대로 올릴 수 있어요)",
+      "uploadVerseSuggestAria": "정본 성구 추천 목록",
+      "uploadPackQuickLabel": "정본 팩 빠른 선택"
     },
     "en": {
       "appName": "Daily Music Player",
@@ -527,7 +530,10 @@
       "uploadPackHint": "Filled automatically from the file name",
       "uploadVerseKeyLabel": "Key: {key}",
       "swipeActionsAria": "Track actions",
-      "trackMoreAria": "Track actions for {title}"
+      "trackMoreAria": "Track actions for {title}",
+      "uploadVerseNotInIndex": "Not in the canonical verse index (free-form songs can still be uploaded)",
+      "uploadVerseSuggestAria": "Canonical verse suggestions",
+      "uploadPackQuickLabel": "Quick canonical pack select"
     },
     "ja": {
       "appName": "Daily Music Player",
@@ -787,7 +793,10 @@
       "uploadPackHint": "ファイル名から自動入力",
       "uploadVerseKeyLabel": "標準キー：{key}",
       "swipeActionsAria": "曲の操作",
-      "trackMoreAria": "{title} の曲メニュー"
+      "trackMoreAria": "{title} の曲メニュー",
+      "uploadVerseNotInIndex": "正典インデックスにない聖句です（自由曲はそのままアップロードできます）",
+      "uploadVerseSuggestAria": "正典聖句の候補リスト",
+      "uploadPackQuickLabel": "正典パックのクイック選択"
     }
   }
 }
