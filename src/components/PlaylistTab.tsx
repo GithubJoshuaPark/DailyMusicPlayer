@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
-import { formatTime } from '../lib/lrc';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { AuthUser, Track, TrackVisibility } from '../types/dmp';
 import type { Translate } from '../hooks/useI18n';
 import { Icon } from './Icons';
+import { SwipeTrackRow } from './SwipeTrackRow';
 
 interface PlaylistTabProps {
   t: Translate;
@@ -79,8 +80,34 @@ export function PlaylistTab({
 }: PlaylistTabProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<PlaylistFilter>('all');
+  /** PR #16 — 스와이프 액션 트레이가 열린 행(곡 id). 동시에 최대 1행만 열린다. */
+  const [openId, setOpenId] = useState<string | null>(null);
   const q = query.trim();
   const uid = user?.uid ?? null;
+
+  // 검색어·필터가 바뀌면 목록이 바뀌므로 열린 트레이를 닫는다
+  useEffect(() => {
+    setOpenId(null);
+  }, [q, filter]);
+
+  const handleOpenChange = useCallback((open: boolean, id: string) => {
+    setOpenId((prev) => (open ? id : prev === id ? null : prev));
+  }, []);
+
+  const handleCloseAll = useCallback(() => {
+    setOpenId(null);
+  }, []);
+
+  const handleSwipeStart = useCallback((id: string) => {
+    setOpenId((prev) => (prev === id ? prev : null));
+  }, []);
+
+  /** 트레이 바깥(검색 · 필터 · 빈 영역 등)을 누르면 닫는다 — 행 내부는 행의 클릭 핸들러가 판단한다 */
+  const handleBodyPointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    const target = e.target as Element | null;
+    if (target && target.closest('.track-swipe')) return;
+    setOpenId((prev) => (prev === null ? prev : null));
+  }, []);
 
   const filtered = useMemo(() => {
     const out: Array<{ track: Track; index: number }> = [];
@@ -95,7 +122,7 @@ export function PlaylistTab({
   const narrowed = !!q || filter !== 'all';
 
   return (
-    <div className="tab-body" data-testid="playlist-tab">
+    <div className="tab-body" data-testid="playlist-tab" onPointerDown={handleBodyPointerDown}>
       <div className="playlist-top">
         <div className="search-box">
           <Icon name="search" size={17} className="search-icon" />
@@ -156,81 +183,29 @@ export function PlaylistTab({
             const vis = visibilityOf(track);
             const isFirestore = track.source === 'firestore';
             const mine = isFirestore && !!uid && track.authorUid === uid;
-            const isVideo = track.mediaType === 'video';
             const jacket = jacketOverrides && jacketOverrides[track.id] ? jacketOverrides[track.id] : isFirestore && vis === 'private' ? '' : track.jacketSrc;
-            const sub = [track.artist, track.album].filter(Boolean).join(' · ');
             const busy = !!busyDocId && busyDocId === track.docId;
             return (
-              <li key={track.id} className="track-item" data-testid={`track-item-${index}`}>
-                <button
-                  type="button"
-                  className={`track-row${active ? ' is-active' : ''}`}
-                  data-testid={`track-row-${index}`}
-                  data-active={active ? 'true' : 'false'}
-                  aria-current={active ? 'true' : undefined}
-                  onClick={() => onSelect(index)}
-                >
-                  <span className="track-thumb">
-                    {jacket ? <img src={jacket} alt="" loading="lazy" draggable={false} /> : <Icon name="music" size={20} />}
-                  </span>
-                  <span className="track-row-text">
-                    <span className="track-row-title">
-                      {track.title}
-                      {active && isPlaying && (
-                        <span className="eq eq-sm" data-on="true" aria-hidden="true">
-                          <i />
-                          <i />
-                          <i />
-                        </span>
-                      )}
-                    </span>
-                    <span className="track-row-sub">
-                      {isFirestore && (
-                        <span className="vis-chip" data-testid={`track-vis-${index}`} data-vis={vis}>
-                          {vis === 'private' ? '🔒' : '🌐'}
-                        </span>
-                      )}
-                      {isVideo && (
-                        <span className="vid-chip" data-testid={`track-video-chip-${index}`} data-fs-lock>
-                          🎬
-                        </span>
-                      )}
-                      {sub || (!isFirestore ? t('appName') : t('sourceFirestore'))}
-                    </span>
-                  </span>
-                  <span className="track-row-side">
-                    {active && <span className="playing-chip">{t('playingNow')}</span>}
-                    {track.source === 'sample' && <span className="sample-chip">{t('sampleBadge')}</span>}
-                    <span className="track-dur" data-fs-lock>
-                      {typeof track.durationSec === 'number' && track.durationSec > 0 ? formatTime(track.durationSec) : t('trackNoDuration')}
-                    </span>
-                  </span>
-                </button>
-                {mine && (
-                  <div className="track-own-actions" data-testid={`track-own-actions-${index}`}>
-                    <button
-                      type="button"
-                      className="own-action-btn"
-                      data-testid={`track-vis-toggle-${index}`}
-                      data-next={vis === 'private' ? 'public' : 'private'}
-                      disabled={busy}
-                      onClick={() => onToggleVisibility(track)}
-                    >
-                      {vis === 'private' ? t('visToggleToPublic') : t('visToggleToPrivate')}
-                    </button>
-                    <button
-                      type="button"
-                      className="own-action-btn danger"
-                      data-testid={`track-delete-${index}`}
-                      disabled={busy}
-                      onClick={() => onRequestDelete(track)}
-                    >
-                      <Icon name="trash" size={14} />
-                      <span>{t('trackDelete')}</span>
-                    </button>
-                  </div>
-                )}
-              </li>
+              <SwipeTrackRow
+                key={track.id}
+                t={t}
+                track={track}
+                index={index}
+                active={active}
+                isPlaying={isPlaying}
+                mine={mine}
+                vis={vis}
+                jacket={jacket}
+                busy={busy}
+                open={openId === track.id}
+                anyOpen={openId !== null}
+                onOpenChange={handleOpenChange}
+                onCloseAll={handleCloseAll}
+                onSwipeStart={handleSwipeStart}
+                onSelect={onSelect}
+                onToggleVisibility={onToggleVisibility}
+                onRequestDelete={onRequestDelete}
+              />
             );
           })}
         </ul>
