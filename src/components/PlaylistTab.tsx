@@ -21,6 +21,8 @@ interface PlaylistTabProps {
   onSelect: (index: number) => void;
   onOpenUpload: () => void;
   onToggleVisibility: (track: Track) => void;
+  /** PR #23 — 본인/관리자 곡 `✏️ 수정` → 곡 정보 수정 시트 */
+  onRequestEdit: (track: Track) => void;
   onRequestDelete: (track: Track) => void;
 }
 
@@ -79,6 +81,7 @@ export function PlaylistTab({
   onSelect,
   onOpenUpload,
   onToggleVisibility,
+  onRequestEdit,
   onRequestDelete,
 }: PlaylistTabProps) {
   const [query, setQuery] = useState('');
@@ -210,6 +213,7 @@ export function PlaylistTab({
                 onSwipeStart={handleSwipeStart}
                 onSelect={onSelect}
                 onToggleVisibility={onToggleVisibility}
+                onRequestEdit={onRequestEdit}
                 onRequestDelete={onRequestDelete}
               />
             );

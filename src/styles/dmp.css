@@ -1851,15 +1851,16 @@ html[data-theme='dark'] .menu-danger-btn {
   margin-right: 3px;
 }
 .track-swipe {
-  --swipe-tray-w: 184px;
+  --swipe-tray-w: 250px;
   position: relative;
   border-radius: 18px;
   overflow: hidden;
   isolation: isolate;
 }
 /* PR #20 — 관리자 타인 곡 트레이: `비공개 전환` + `관리자 삭제` 2액션이 잘리지 않도록 폭 확보(행 높이·디자인 토큰 동일) */
+/* PR #23 — `✏️ 수정` 액션이 늘어 3액션(비공개/공개 · 수정 · 삭제)에 맞춰 폭을 넓힌다 */
 .track-swipe[data-admin='true'] {
-  --swipe-tray-w: 216px;
+  --swipe-tray-w: 274px;
 }
 .track-swipe-actions {
   position: absolute;
@@ -1911,6 +1912,12 @@ html[data-theme='dark'] .menu-danger-btn {
   color: var(--danger);
   border-color: rgba(179, 38, 30, 0.34);
   background: rgba(179, 38, 30, 0.1);
+}
+/* PR #23 — `✏️ 수정` 액션(강조 색) */
+.swipe-action.swipe-action-edit {
+  color: var(--accent);
+  border-color: rgba(var(--accent-rgb), 0.36);
+  background: rgba(var(--accent-rgb), 0.12);
 }
 .swipe-action:active {
   transform: scale(0.96);
@@ -2320,6 +2327,11 @@ html[data-theme='dark'] .menu-danger-btn {
 }
 .upload-submit {
   min-height: 48px;
+}
+/* PR #23 — 곡 정보 수정 시트 ADMIN 배지 */
+.edit-admin-badge {
+  align-self: flex-start;
+  margin: 0;
 }
 .upload-login {
   display: flex;
