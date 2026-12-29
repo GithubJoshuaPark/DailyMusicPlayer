@@ -33,6 +33,7 @@ import {
 } from '../lib/trackStore';
 import { compressJacketImage, compressedInfo, type JacketCompressionInfo } from '../lib/imageCompress';
 import { analyzeJacketIsDark, type JacketThemeResult } from '../lib/jacketTheme';
+import { parseVerseRef } from '../lib/verseRefParser';
 import { BottomSheet } from './BottomSheet';
 import { Icon } from './Icons';
 
@@ -68,6 +69,9 @@ function statusKey(status: UploadStageStatus): string {
 export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, onToast }: UploadSheetProps) {
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
+  /* PR #15 — 성구 참조(선택) · 팩(선택): 파일명(없으면 제목·아티스트)에서 자동 프리필 · 사용자가 자유롭게 수정/삭제 가능 */
+  const [verseRef, setVerseRef] = useState('');
+  const [pack, setPack] = useState('');
   const [memo, setMemo] = useState('');
   const [visibility, setVisibility] = useState<TrackVisibility>('private');
   const [mediaFile, setMediaFile] = useState<File | null>(null);
@@ -89,6 +93,11 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
   const lrcRef = useRef<HTMLInputElement | null>(null);
   /** 자켓 압축 작업 번호 — 새 선택 · 시트 닫힘 시 늘려 오래된 비동기 결과를 무시한다 */
   const jacketJobRef = useRef(0);
+  /** PR #15 — 사용자가 성구 참조/팩을 직접 고쳤는지(고친 값은 자동 프리필이 덮어쓰지 않는다) */
+  const verseEditedRef = useRef(false);
+  const packEditedRef = useRef(false);
+  /** PR #15 — 자동 프리필 출처 — 파일명에서 찾았으면 제목·아티스트 입력으로 덮어쓰지 않는다 */
+  const verseAutoSourceRef = useRef<'file' | 'title' | 'artist' | null>(null);
 
   /* 열릴 때마다 새 폼 (닫힘 시 진행 중 압축 결과도 무시) */
   useEffect(() => {
@@ -99,6 +108,11 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
     }
     setTitle('');
     setArtist('');
+    setVerseRef('');
+    setPack('');
+    verseEditedRef.current = false;
+    packEditedRef.current = false;
+    verseAutoSourceRef.current = null;
     setMemo('');
     setVisibility('private');
     setMediaFile(null);
@@ -121,10 +135,43 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
     onClose();
   };
 
+  /**
+   * PR #15 — 문자열(파일명 · 제목 · 아티스트)에서 성구 참조·팩을 자동으로 채운다.
+   *  · parseVerseRef 는 성경 구절이 아니면 `{ verseKey: null, verseRef: null, pack: null }` 을 조용히 돌려준다(차단 없음).
+   *  · force=true — 새 파일을 고를 때 (같은 파일명 파싱을 기준으로 다시 채운다)
+   */
+  const applyVerseParse = (text: string, source: 'file' | 'title' | 'artist', force = false): boolean => {
+    const parsed = parseVerseRef(text);
+    if (!parsed.verseKey && !parsed.pack) return false;
+    let applied = false;
+    if (parsed.verseRef && parsed.verseKey && (force || !verseEditedRef.current)) {
+      if (source === 'file' || force || verseAutoSourceRef.current !== 'file') {
+        setVerseRef(parsed.verseRef);
+        verseAutoSourceRef.current = source;
+        applied = true;
+      }
+    }
+    if (parsed.pack && (force || !packEditedRef.current)) {
+      setPack(parsed.pack);
+      applied = true;
+    }
+    return applied;
+  };
+
   const pickMedia = (file: File | null): void => {
     setMediaFile(file);
     const err = validateMediaFile(file);
     setErrorKey(err ?? '');
+    if (!file) return;
+    /* PR #15 — 파일 선택 시 파일명 → (없으면) 제목 → 아티스트 순으로 성구 참조·팩 자동 프리필 */
+    verseEditedRef.current = false;
+    packEditedRef.current = false;
+    verseAutoSourceRef.current = null;
+    const fromFile = applyVerseParse(file.name, 'file', true);
+    if (!fromFile) {
+      const fromTitle = applyVerseParse(title, 'title', true);
+      if (!fromTitle) applyVerseParse(artist, 'artist', true);
+    }
   };
 
   const pickJacket = (file: File | null): void => {
@@ -187,7 +234,7 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
       setErrorKey('uploadErrLoginRequired');
       return;
     }
-    const values: UploadFormValues = { title, artist, memo, visibility, mediaFile, jacketFile, lrcFile };
+    const values: UploadFormValues = { title, artist, memo, visibility, mediaFile, jacketFile, lrcFile, verseRef, pack, originalFileName: mediaFile ? mediaFile.name : '' };
     const jacketIsDark = typeof jacketTheme?.isDark === 'boolean' ? jacketTheme.isDark : undefined;
     /* 원본 자켓이 선택 단계에서 거절된 경우(타입 · 10MB 초과) 그 오류를 먼저 보여 준다 — 아니면 압축 결과(≤2MB)를 검증 */
     const invalid = (jacketSource ? validateJacketSourceFile(jacketSource) : null) ?? validateUploadForm(values);
@@ -221,6 +268,8 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
 
   const titleLen = title.trim().length;
   const memoLen = memo.length;
+  /* PR #15 — 입력한 성구 참조가 표준 키로 읽히면 미리보기(`표준 키: 1cor-2-12`) */
+  const verseKeyPreview = verseRef.trim() ? parseVerseRef(verseRef).verseKey : null;
 
   /* 자켓 표시줄 — `이름 · 원본 크기 → 압축 크기` (압축 중에는 `→ 압축 중…`) */
   const jacketEmpty = !jacketSource && !jacketFile;
@@ -288,8 +337,10 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
               disabled={busy}
               aria-invalid={titleLen > TRACK_TITLE_MAX}
               onChange={(e) => {
-                setTitle(e.target.value);
+                const v = e.target.value;
+                setTitle(v);
                 setErrorKey('');
+                applyVerseParse(v, 'title');
               }}
             />
           </div>
@@ -309,10 +360,68 @@ export function UploadSheet({ open, onClose, t, user, onOpenAuth, onUploaded, on
               disabled={busy}
               aria-invalid={artist.trim().length > TRACK_ARTIST_MAX}
               onChange={(e) => {
-                setArtist(e.target.value);
+                const v = e.target.value;
+                setArtist(v);
+                setErrorKey('');
+                applyVerseParse(v, 'artist');
+              }}
+            />
+          </div>
+
+          {/* PR #15 — 성구 참조(선택) · 팩(선택): 파일명(dbt60-…)이나 제목에서 자동 프리필 · 직접 수정/삭제 가능 */}
+          <div className="upload-field">
+            <label className="upload-label" htmlFor="upload-verse-ref-input">
+              {t('uploadFieldVerseRef')}
+            </label>
+            <input
+              id="upload-verse-ref-input"
+              className="auth-input upload-input"
+              data-testid="upload-verse-ref"
+              type="text"
+              value={verseRef}
+              placeholder={t('uploadVerseRefPlaceholder')}
+              autoComplete="off"
+              maxLength={80}
+              disabled={busy}
+              onChange={(e) => {
+                verseEditedRef.current = true;
+                setVerseRef(e.target.value);
                 setErrorKey('');
               }}
             />
+            <span className="upload-hint" data-testid="upload-verse-ref-hint">
+              {t('uploadVerseRefHint')}
+            </span>
+            {verseKeyPreview && (
+              <span className="upload-verse-key" data-testid="upload-verse-key" data-key={verseKeyPreview}>
+                {t('uploadVerseKeyLabel', { key: verseKeyPreview })}
+              </span>
+            )}
+          </div>
+
+          <div className="upload-field">
+            <label className="upload-label" htmlFor="upload-pack-input">
+              {t('uploadFieldPack')}
+            </label>
+            <input
+              id="upload-pack-input"
+              className="auth-input upload-input"
+              data-testid="upload-pack"
+              type="text"
+              value={pack}
+              placeholder={t('uploadPackPlaceholder')}
+              autoComplete="off"
+              maxLength={40}
+              disabled={busy}
+              onChange={(e) => {
+                packEditedRef.current = true;
+                setPack(e.target.value);
+                setErrorKey('');
+              }}
+            />
+            <span className="upload-hint" data-testid="upload-pack-hint">
+              {t('uploadPackHint')}
+            </span>
           </div>
 
           <div className="upload-field">

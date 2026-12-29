@@ -1941,6 +1941,21 @@ html[data-theme='dark'] .menu-danger-btn {
   font-size: 11.5px;
   color: var(--ink-faint);
 }
+/* PR #15 — 입력한 성구 참조에서 파생된 표준 키 미리보기 (`표준 키: 1cor-2-12`) */
+.upload-verse-key {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--chip-bg);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
 .upload-file-row {
   position: relative;
   display: flex;

@@ -67,6 +67,14 @@ export interface Track {
   memo?: string;
   /** PR #12 — 자켓 WCAG 상대 휘도 < 0.45 → true(다크 테마) · 미분석 기존 트랙은 undefined */
   isDark?: boolean;
+  /** PR #15 — 표준 성구 키 (소문자 영문 약어-장-절). 예: `1cor-2-12` · `1cor-2-12_13` */
+  verseKey?: string;
+  /** PR #15 — 성구 참조 표시. 예: `1 Corinthians 2:12` */
+  verseRef?: string;
+  /** PR #15 — 팩(선택). 예: `tms60-26` */
+  pack?: string;
+  /** PR #15 — 업로드한 미디어 원본 파일명(선택). 예: `dbt60-2026-12-29-tms60-26-1cor2-12.mp3` */
+  originalFileName?: string;
   /** 업로드한 Storage 객체 경로 */
   storagePaths?: TrackStoragePaths;
 }
