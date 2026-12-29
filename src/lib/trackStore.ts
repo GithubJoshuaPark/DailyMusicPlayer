@@ -652,15 +652,33 @@ export async function deleteTrack(track: Track): Promise<void> {
   const trackId = requireDocId(track);
   const fb = await getFirebase();
   const F = fb.fsMod;
+  let skipMediaCleanup = false;
   try {
     await withTimeout(Promise.resolve(F.deleteDoc(F.doc(fb.db, TRACKS_COLLECTION, trackId))), CALL_TIMEOUT_MS);
   } catch (e) {
-    throw new TrackError(deleteErrorKey(e));
+    const code = errCode(e);
+    if (code.includes('not-found')) {
+      /* PR #21 — 문서가 이미 서버에 없음: 삭제된 것으로 간주하고 로컬 정리만 계속한다 */
+    } else if (
+      code.includes('timeout') ||
+      code.includes('deadline-exceeded') ||
+      code.includes('unavailable') ||
+      code.includes('offline') ||
+      code.includes('network')
+    ) {
+      /* PR #21 — 네트워크 지연/오프라인: Firestore SDK 가 로컬 큐에 삭제를 보관하고 복구 시 재전송한다.
+         서버 반영이 이미 끝났을 수 있으므로 UI·스냅샷은 즉시 정리한다(오류 토스트 없음 · Storage 는 onTrackDeleted 트리거가 정리). */
+      skipMediaCleanup = true;
+    } else {
+      throw new TrackError(deleteErrorKey(e));
+    }
   }
-  try {
-    await callFn('deleteTrackMedia', { trackId }, 20000);
-  } catch {
-    /* 문서는 이미 삭제 → onTrackDeleted 트리거가 Storage 를 정리한다 */
+  if (!skipMediaCleanup) {
+    try {
+      await callFn('deleteTrackMedia', { trackId }, 20000);
+    } catch {
+      /* 문서는 이미 삭제 → onTrackDeleted 트리거가 Storage 를 정리한다 */
+    }
   }
   forgetResolvedMedia(track.id);
   void evictTrackMedia(track.id);

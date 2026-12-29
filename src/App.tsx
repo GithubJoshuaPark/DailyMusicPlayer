@@ -63,6 +63,11 @@ function applyResolvedMedia(tr: Track, res?: ResolvedMedia): Track {
 /** UI 출처 칩 — Firestore 실시간 / 오프라인 스냅샷 복원 / 로컬 샘플 */
 type TrackSourceKind = 'firestore' | 'offline' | 'sample';
 
+/** PR #21 — online · visibilitychange 자동 재조회 최소 간격(과다 호출 방지) */
+const TRACKS_REFRESH_THROTTLE_MS = 12000;
+/** PR #21 — 실패/오프라인 뒤 online 복귀 재조회는 성공 throttle 과 별개로 이 간격만 막는다 */
+const TRACKS_REFRESH_MIN_GAP_MS = 3000;
+
 export default function App() {
   const { lang, langs, t, setLang } = useI18n();
   const {
@@ -83,6 +88,15 @@ export default function App() {
   const [remoteTracks, setRemoteTracks] = useState<Track[]>([]);
   /** PR #14 — Firestore 실패/오프라인/타임아웃 시 `dmp_tracks_meta_v1` 스냅샷에서 복원한 공개 곡 */
   const [offlineTracks, setOfflineTracks] = useState<Track[]>([]);
+  /** PR #21 — 삭제 즉시 오프라인 저장본에서도 곡을 빼고 스냅샷을 같은 목록으로 갱신하기 위한 최신값 ref */
+  const remoteTracksRef = useRef<Track[]>([]);
+  const offlineTracksRef = useRef<Track[]>([]);
+  useEffect(() => {
+    remoteTracksRef.current = remoteTracks;
+  }, [remoteTracks]);
+  useEffect(() => {
+    offlineTracksRef.current = offlineTracks;
+  }, [offlineTracks]);
   /** PR #13 — Firestore 첫 조회가 실제 결과(성공 · 0건 · 실패/오프라인)를 돌려주기 전까지는 로컬 샘플 트랙을 노출/선로딩하지 않는다 */
   const [initialLoadDone, setInitialLoadDone] = useState(false);
   const [mediaResolved, setMediaResolved] = useState<Record<string, ResolvedMedia>>({});
@@ -113,31 +127,64 @@ export default function App() {
     []
   );
 
-  // Firestore `tracks` 조회 — Auth 상태가 확정된 뒤(로그인 시 내 비공개 곡 포함) 한 번.
+  // Firestore `tracks` 조회 — Auth 상태가 확정된 뒤(로그인 시 내 비공개 곡 포함) 첫 부팅 1회 + PR #21 재조회 공용.
   // 규칙 오류/오프라인이면 조용히 실패하고 콘솔 에러 없음.
   // PR #13 — 조회 결과가 오기 전에는 `initialLoadDone=false` 로 tracks 를 비워 둔다: 샘플 MP3 를 <audio src> 에
   // 먼저 걸었다가 공개 곡 도착 시 중단(ERR_ABORTED)시키는 선로딩 트래픽을 없앤다.
   // PR #14 — 비행기 모드 폴백 순서: ① 성공(ok · 1곡 이상) → Firestore 목록 + 공개 곡 메타 스냅샷 갱신
   //          ② 실패/오프라인/타임아웃(또는 오프라인 빈 응답) → `dmp_tracks_meta_v1` 스냅샷 복원(있을 때 · IndexedDB 캐시 hydrate)
   //          ③ 스냅샷도 없을 때만 → 기존 로컬 `SAMPLE_TRACKS` 폴백.
+  // PR #21 — 첫 부팅 타임아웃 등으로 `오프라인 저장본` 폴백이 걸린 뒤에도 `online` 이벤트 · `visibilitychange`(visible 복귀)로
+  //          자동 재조회한다(진행 중 중복 가드 + 12초 throttle). 성공(ok)하면 `remoteTracks` 교체 + `offlineTracks` 해제 +
+  //          스냅샷 최신화로 `오프라인 저장본` 배지가 즉시 사라진다.
   const authReady = auth.ready;
   const authUid = auth.user?.uid ?? null;
+  const refreshSeqRef = useRef(0);
+  const refreshInFlightRef = useRef(false);
+  const lastRefreshAtRef = useRef(0);
+  const lastRefreshOkAtRef = useRef(0);
+  const initialLoadDoneRef = useRef(false);
+  const remoteCountRef = useRef(0);
   useEffect(() => {
-    if (!authReady) return undefined;
-    let alive = true;
-    const timer = window.setTimeout(() => {
-      void fetchTracksFromFirestore(authUid).then(async (res) => {
-        if (!alive) return;
+    remoteCountRef.current = remoteTracks.length;
+  }, [remoteTracks]);
+
+  const refreshRemoteTracks = useCallback(
+    async (force = false): Promise<void> => {
+      if (!authReady) return;
+      const now = Date.now();
+      if (!force) {
+        if (refreshInFlightRef.current) return;
+        // 이벤트 폭주 방지(3초) — 성공 뒤에는 12초 throttle. 실패/오프라인 상태에서는 online 복귀 시 바로 재조회한다.
+        if (now - lastRefreshAtRef.current < TRACKS_REFRESH_MIN_GAP_MS) return;
+        if (now - lastRefreshOkAtRef.current < TRACKS_REFRESH_THROTTLE_MS) return;
+      }
+      const seq = ++refreshSeqRef.current;
+      refreshInFlightRef.current = true;
+      lastRefreshAtRef.current = now;
+      try {
+        const res = await fetchTracksFromFirestore(authUid);
+        if (seq !== refreshSeqRef.current) return;
+        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
         if (res.status === 'ok') {
+          // 온라인 재조회 성공 — 오프라인 저장본은 즉시 해제하고 스냅샷을 최신 공개 목록으로 갱신한다
           setRemoteTracks(res.tracks);
+          setOfflineTracks([]);
           saveTracksMetaSnapshot(res.tracks);
-        } else {
-          const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+          lastRefreshOkAtRef.current = Date.now();
+        } else if (res.status === 'empty' && !offline) {
+          // 온라인에서 0곡 확인 — 오프라인 저장본 배지 · 이전 목록이 남지 않게 비운다
+          setRemoteTracks(res.tracks);
+          setOfflineTracks([]);
+          saveTracksMetaSnapshot([]);
+          lastRefreshOkAtRef.current = Date.now();
+        } else if (!initialLoadDoneRef.current || remoteCountRef.current === 0) {
+          // 실패/오프라인/타임아웃 → 스냅샷 복원 (이미 온라인 목록을 표시 중이면 조용히 기존 목록 유지)
           const snap = res.status !== 'empty' || offline ? loadTracksMetaSnapshot() : [];
           if (snap.length) {
             // 캐시된 오디오/자켓/가사 blob 을 메모리 맵으로 올린 뒤 트랙을 노출한다(네트워크 요청 0회)
             await hydrateSnapshotMedia(snap);
-            if (!alive) return;
+            if (seq !== refreshSeqRef.current) return;
             const jackets: Record<string, ResolvedMedia> = {};
             for (const tr of snap) {
               const j = peekCachedMediaUrl(mediaCacheKey(tr, 'jacket'));
@@ -145,18 +192,40 @@ export default function App() {
             }
             if (Object.keys(jackets).length) setMediaResolved((prev) => ({ ...jackets, ...prev }));
             setOfflineTracks(snap);
-          } else if (res.status === 'empty') {
-            setRemoteTracks(res.tracks);
           }
         }
+        initialLoadDoneRef.current = true;
         setInitialLoadDone(true);
-      });
+      } finally {
+        if (seq === refreshSeqRef.current) refreshInFlightRef.current = false;
+      }
+    },
+    [authReady, authUid]
+  );
+
+  useEffect(() => {
+    if (!authReady) return undefined;
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      if (alive) void refreshRemoteTracks(true);
     }, 300);
+    const onOnline = () => {
+      if (alive) void refreshRemoteTracks();
+    };
+    const onVisibilityChange = () => {
+      if (alive && document.visibilityState === 'visible') void refreshRemoteTracks();
+    };
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       alive = false;
       window.clearTimeout(timer);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      refreshSeqRef.current += 1;
+      refreshInFlightRef.current = false;
     };
-  }, [authReady, authUid]);
+  }, [authReady, refreshRemoteTracks]);
 
   // PR #14 — Firestore 공개 목록이 갱신될 때마다(첫 조회 성공 · 업로드 · 공개 범위 전환 · 삭제 · 메모) 비행기 모드용 메타 스냅샷을 최신화한다.
   // 공개 → 비공개로 바꾼 곡은 스냅샷에서도 즉시 빠진다(비공개 곡은 절대 저장하지 않음).
@@ -392,7 +461,12 @@ export default function App() {
         delete next[track.id];
         return next;
       });
-      setRemoteTracks((prev) => prev.filter((p) => p.docId !== track.docId));
+      // PR #21 — 삭제 즉시 Firestore 목록 · 오프라인 저장본 · 스냅샷을 같은 목록으로 맞춘다(0곡이 되어도 빈 스냅샷 저장)
+      const nextRemote = remoteTracksRef.current.filter((p) => p.docId !== track.docId);
+      const nextOffline = offlineTracksRef.current.filter((p) => p.docId !== track.docId);
+      setRemoteTracks(nextRemote);
+      setOfflineTracks(nextOffline);
+      saveTracksMetaSnapshot(nextRemote.length ? nextRemote : nextOffline);
       setConfirmTrack(null);
       showToast(
         adminMode
