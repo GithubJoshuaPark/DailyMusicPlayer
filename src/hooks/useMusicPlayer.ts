@@ -25,6 +25,11 @@ import { mediaCacheKey, peekCachedMediaUrl, prefetchTrackMedia } from '../lib/me
  *    (`fallbackTriedRef` 로 무한 루프 방지 · 오디오뿐 아니라 `usingVideo` 의 `videoSrc` 도 동일 원칙).
  *  - 오류 상태에서 ▶(`play()`)를 다시 누르면 `errorKey` 를 지우고 `blob:` 이면 원본 주소로 교체 → `load()` → `play()` 로 복구.
  *  - `prefetchTrackMedia`(오디오·자켓·lrc IndexedDB 캐시)는 그대로 유지(오프라인 재생 보존).
+ *
+ * PR #26 — 양방향(`+1` · `-1`) 프리페치:
+ *  - 큐 길이가 2곡 이상이면 다음 곡(`+1`)과 이전 곡(`-1`)을 함께 선로딩한다(`prefetchAround`).
+ *  - 첫 로드(선택된 트랙 효과) · `goTo` · `play` 모두 같은 `prefetchAround` 규칙을 쓴다.
+ *  - 큐가 2곡이면 `next` 와 `prev` 가 같은 곡이므로 중복 호출 1회만 한다.
  */
 
 export const PLAYBACK_RATES: PlaybackRate[] = [0.8, 1, 1.25];
@@ -231,13 +236,28 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [track?.id, canUseVideo]);
 
-  // 선택된 트랙의 다음 곡을 조용히 프리페치 (IndexedDB 캐시 — 실패는 조용히 무시)
-  useEffect(() => {
+  /**
+   * PR #26 — 양방향 프리페치: 현재 인덱스 기준 다음(`+1`) · 이전(`-1`) 곡을 함께 선로딩한다.
+   *  · 큐 길이 1이면 자기 자신 1곡만(기존과 동일), 2곡이면 `next` 와 `prev` 가 같은 곡이라 1회만 호출한다.
+   *  · `prefetchTrackMedia` 자체가 메모리 캐시·진행 중 요청을 중복 제압하므로 여러 번 불려도 안전하다.
+   */
+  const prefetchAround = useCallback((fromIndex: number): void => {
     const list = tracksRef.current;
     if (!list.length) return;
-    const nextTrack = list[(index + 1) % list.length];
+    const nextTrack = list[(fromIndex + 1) % list.length];
     prefetchTrackMedia(nextTrack);
-  }, [index, tracks]);
+    if (list.length >= 2) {
+      const prevTrack = list[(fromIndex - 1 + list.length) % list.length];
+      if (prevTrack.id !== nextTrack.id || prevTrack.source !== nextTrack.source) {
+        prefetchTrackMedia(prevTrack);
+      }
+    }
+  }, []);
+
+  // 선택된 트랙의 다음·이전 곡을 조용히 프리페치 (IndexedDB 캐시 — 실패는 조용히 무시)
+  useEffect(() => {
+    prefetchAround(index);
+  }, [index, tracks, prefetchAround]);
 
   /**
    * 재생(▶) — PR #11: 오류 상태(`errorKey` 또는 `el.error`)에서 다시 누르면 자동 복구.
@@ -295,12 +315,6 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
     setCurrentTime(t);
   }, []);
 
-  const prefetchAfter = useCallback((fromIndex: number): void => {
-    const list = tracksRef.current;
-    if (!list.length) return;
-    prefetchTrackMedia(list[(fromIndex + 1) % list.length]);
-  }, []);
-
   /**
    * 트랙 이동 — autoplay=true 면 **지금 이 핸들러 안에서 동기적으로** `el.src` 교체 + `el.play()`.
    * (iOS Safari 는 useEffect 안의 비동기 play() 를 사용자 제스처 밖으로 보고 NotAllowedError 를 낸다)
@@ -324,7 +338,7 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
           if (!el.getAttribute('src')) {
             // 비공개 트랙 해석 중 등 아직 src 가 없다 — 준비되면 useEffect 가 이어서 재생
             pendingAutoplayRef.current = true;
-            prefetchAfter(target);
+            prefetchAround(target);
             return;
           }
           try {
@@ -334,7 +348,7 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
           }
           safePlay(el);
         }
-        prefetchAfter(target);
+        prefetchAround(target);
         return;
       }
 
@@ -344,7 +358,7 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
       setCurrentTime(0);
       setDuration(nextTrack.durationSec ?? 0);
       setVideoMode(trackWantsVideoEl(nextTrack));
-      prefetchAfter(target);
+      prefetchAround(target);
 
       if (!autoplay) {
         pendingAutoplayRef.current = false;
@@ -378,7 +392,7 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
       }
       safePlay(el);
     },
-    [prefetchAfter, safePlay]
+    [prefetchAround, safePlay]
   );
 
   const next = useCallback(() => goTo(indexRef.current + 1), [goTo]);
@@ -503,8 +517,8 @@ export function useMusicPlayer(tracks: Track[]): MusicPlayerApi {
     const onPlay = (): void => {
       setIsPlaying(true);
       setErrorKey('');
-      // 재생 시작 — 다음 곡을 조용히 프리페치
-      prefetchAfter(indexRef.current);
+      // 재생 시작 — 다음·이전 곡을 조용히 프리페치(PR #26 양방향)
+      prefetchAround(indexRef.current);
     };
     const onPause = (): void => setIsPlaying(false);
     const onEnded = (): void => handleEndedRef.current();
