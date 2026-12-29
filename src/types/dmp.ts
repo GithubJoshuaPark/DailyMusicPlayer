@@ -52,6 +52,8 @@ export interface Track {
   lrcText?: string;
   /** LRC 파일 URL */
   lrcUrl?: string;
+  /** PR #24 — 가사 유무 명시(선택 · Firestore `tracks/{docId}.hasLyrics`). false 면 가사가 없다는 안내만 보여 준다 */
+  hasLyrics?: boolean;
   /** 길이(초) */
   durationSec?: number;
   /** 트랙 출처 (로컬 샘플 폴백 / Firestore) */

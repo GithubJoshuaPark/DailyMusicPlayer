@@ -788,6 +788,9 @@ html[data-theme='dark'] .orb-c {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+  touch-action: pan-y;
   padding: 10px 8px 6px 12px;
 }
 .lyrics-head {
@@ -824,10 +827,13 @@ html[data-theme='dark'] .orb-c {
   position: relative;
   list-style: none;
   margin: 0;
-  padding: 4px 2px 18px;
+  padding: 4px 8px 18px 2px;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+  touch-action: pan-y;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14px, #000 calc(100% - 20px), transparent 100%);
@@ -842,6 +848,10 @@ html[data-theme='dark'] .orb-c {
 .lyric-line {
   display: block;
   width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   text-align: left;
   border: 0;
   background: transparent;
@@ -880,6 +890,141 @@ html[data-theme='dark'] .orb-c {
   text-align: center;
   color: var(--ink-faint);
   font-size: 14px;
+}
+
+/* ------------------------------------------------------------------ *
+ * PR #24 — 읽기 전용 가사 모달 (LyricsModal)
+ *  · 본문은 세로 스크롤만 허용: overflow-x: hidden · overscroll-behavior-x: none · touch-action: pan-y
+ * ------------------------------------------------------------------ */
+
+.lyrics-modal {
+  width: 100%;
+  max-width: 400px;
+  max-height: 78dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 14px 14px 12px;
+  text-align: left;
+}
+.lyrics-modal-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  min-width: 0;
+}
+.lyrics-modal-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lyrics-modal-title {
+  font-size: 17px;
+  margin: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.lyrics-modal-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.lyrics-modal-artist {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.lyrics-modal-verse {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--accent-rgb), 0.34);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lyrics-modal-x {
+  flex-shrink: 0;
+}
+.lyrics-modal-body {
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 2px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.lyrics-modal-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.lyrics-modal-line {
+  margin: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.lyrics-modal-status {
+  margin: 0;
+  padding: 28px 8px;
+  text-align: center;
+  color: var(--ink-faint);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.lyrics-modal-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.lyrics-modal-error-text {
+  margin: 0;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+.lyrics-modal-retry {
+  border: 1px solid rgba(var(--accent-rgb), 0.4);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.lyrics-modal-foot {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 10px;
 }
 
 /* ------------------------------------------------------------------ *
@@ -1851,16 +1996,20 @@ html[data-theme='dark'] .menu-danger-btn {
   margin-right: 3px;
 }
 .track-swipe {
-  --swipe-tray-w: 250px;
+  /* PR #24 — 4액션(📄 가사 · 비공개/공개 · ✏️ 수정 · 삭제)을 390px 에서도 컴팩트하게(≤288px) */
+  --swipe-tray-w: 260px;
   position: relative;
   border-radius: 18px;
   overflow: hidden;
   isolation: isolate;
 }
-/* PR #20 — 관리자 타인 곡 트레이: `비공개 전환` + `관리자 삭제` 2액션이 잘리지 않도록 폭 확보(행 높이·디자인 토큰 동일) */
-/* PR #23 — `✏️ 수정` 액션이 늘어 3액션(비공개/공개 · 수정 · 삭제)에 맞춰 폭을 넓힌다 */
+/* PR #24 — 관리자 타인 곡: `관리자 삭제` 라벨이 길어 4액션 최대 폭 288px */
 .track-swipe[data-admin='true'] {
-  --swipe-tray-w: 274px;
+  --swipe-tray-w: 288px;
+}
+/* PR #24 — 일반/타인/샘플 곡: `📄 가사` 1버튼 트레이 */
+.track-swipe[data-can-manage='false'] {
+  --swipe-tray-w: 96px;
 }
 .track-swipe-actions {
   position: absolute;
@@ -1870,7 +2019,7 @@ html[data-theme='dark'] .menu-danger-btn {
   padding: 4px 4px 4px 0;
   display: flex;
   align-items: stretch;
-  gap: 6px;
+  gap: 5px;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -1888,14 +2037,14 @@ html[data-theme='dark'] .menu-danger-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 0 6px;
+  gap: 3px;
+  padding: 0 4px;
   border: 1px solid var(--line-strong);
   border-radius: 14px;
   background: var(--chip-bg);
   color: var(--ink);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
@@ -1906,7 +2055,22 @@ html[data-theme='dark'] .menu-danger-btn {
   transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 .swipe-action.swipe-action-vis {
-  flex-grow: 1.25;
+  flex-grow: 1.2;
+}
+/* PR #24 — `📄 가사` 액션(모든 곡 · 1버튼 트레이는 폭 전체) · 관리자 삭제는 긴 라벨만큼 조금 더 */
+.swipe-action.swipe-action-lyrics {
+  color: var(--navy);
+  border-color: var(--line-strong);
+  background: var(--chip-bg);
+}
+.track-swipe[data-admin='true'] .swipe-action-admin-delete {
+  flex-grow: 1.5;
+}
+.track-swipe-actions-lyrics {
+  padding-left: 4px;
+}
+.track-swipe-actions-lyrics .swipe-action {
+  flex: 1 1 auto;
 }
 .swipe-action.swipe-action-delete {
   color: var(--danger);

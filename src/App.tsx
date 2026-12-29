@@ -10,6 +10,7 @@ import { MoreSheet } from './components/MoreSheet';
 import { FontSelectModal } from './components/FontSelectModal';
 import { UploadSheet } from './components/UploadSheet';
 import { EditTrackSheet } from './components/EditTrackSheet';
+import { LyricsModal } from './components/LyricsModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { Toast, type ToastState, type ToastTone } from './components/Toast';
 import { Icon } from './components/Icons';
@@ -109,6 +110,8 @@ export default function App() {
   /** PR #23 — 곡 정보 수정 시트 대상 (본인 곡 또는 관리자 타인 곡) */
   const [editTrack, setEditTrack] = useState<Track | null>(null);
   const editAdminMode = !!editTrack && isAdmin && editTrack.authorUid !== auth.user?.uid;
+  /** PR #24 — 읽기 전용 가사 모달 대상 곡 (현재 재생 중인 곡과 달라도 된다 · 재생은 그대로 유지) */
+  const [lyricsTrack, setLyricsTrack] = useState<Track | null>(null);
   const [confirmTrack, setConfirmTrack] = useState<Track | null>(null);
   /** PR #20 — 삭제 확인 모달이 관리자 타인 곡 삭제 모드인지 (isAdmin && 작성자 본인 아님) */
   const confirmAdmin = !!confirmTrack && isAdmin && confirmTrack.authorUid !== auth.user?.uid;
@@ -482,6 +485,11 @@ export default function App() {
     setConfirmTrack(track);
   }, []);
 
+  /** PR #24 — 모든 곡의 `📄 가사` 버튼 → 읽기 전용 가사 모달 (재생은 건드리지 않는다) */
+  const handleRequestLyrics = useCallback((track: Track) => {
+    setLyricsTrack(track);
+  }, []);
+
   const handleConfirmDelete = useCallback(async () => {
     const track = confirmTrack;
     if (!track || !track.docId) return;
@@ -660,6 +668,7 @@ export default function App() {
             onToggleVisibility={(tr) => void handleToggleVisibility(tr)}
             onRequestEdit={handleRequestEdit}
             onRequestDelete={handleRequestDelete}
+            onRequestLyrics={handleRequestLyrics}
           />
         )}
         {sheet === 'memo' && (
@@ -696,6 +705,14 @@ export default function App() {
         track={editTrack}
         adminMode={editAdminMode}
         onSaved={handleTrackMetaSaved}
+        onToast={showToast}
+      />
+
+      <LyricsModal
+        open={lyricsTrack !== null}
+        track={lyricsTrack}
+        t={t}
+        onClose={() => setLyricsTrack(null)}
         onToast={showToast}
       />
 

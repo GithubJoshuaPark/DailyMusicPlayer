@@ -348,17 +348,32 @@ export function fetchAndCacheMedia(key: string, trackId: string, kind: MediaCach
  *  · URL 기반 가사(`track.lrcUrl`)만 저장한다. 인라인 `track.lrcText` 는 useLyrics 가 즉시 파싱해 표시(중복 저장 안 함).
  * ------------------------------------------------------------------ */
 
-const inflightLrc = new Map<string, Promise<string | null>>();
+/** PR #24 — 가사 로드 결과(읽기 전용 모달이 `없음` 과 `실패` 를 구분해 재시도 안내를 띄우기 위함) */
+export type LrcLoadResult =
+  | { status: 'ok'; text: string }
+  | { status: 'empty' }
+  | { status: 'none' }
+  | { status: 'error' };
 
-async function fetchLrcText(url: string): Promise<string | null> {
+const inflightLrc = new Map<string, Promise<LrcLoadResult>>();
+
+/** URL 가사 원문 fetch — 실패(네트워크 · HTTP · 본문 읽기)는 `error`, 빈 본문은 `empty` (빈 가사는 절대 캐시하지 않는다) */
+async function fetchLrcResult(url: string): Promise<LrcLoadResult> {
+  let res: Response;
   try {
-    const res = await fetch(url);
-    if (!res || !res.ok) return null;
-    const text = await res.text();
-    return text || null;
+    res = await fetch(url);
   } catch {
-    return null;
+    return { status: 'error' };
   }
+  if (!res || !res.ok) return { status: 'error' };
+  let text: string;
+  try {
+    text = await res.text();
+  } catch {
+    return { status: 'error' };
+  }
+  if (!text || !text.trim()) return { status: 'empty' };
+  return { status: 'ok', text };
 }
 
 /**
@@ -389,35 +404,30 @@ export async function getCachedLrcText(track: Track | null | undefined): Promise
 }
 
 /**
- * lrc 가사 로드 — 메모리 → IndexedDB 히트 시 네트워크 재요청 0회로 즉시 반환.
- * 없으면 fetch → `text/plain; charset=utf-8` Blob 저장 후 텍스트 반환.
- * 실패(오프라인 · CORS · IndexedDB 불가) 시 null(호출부가 빈 가사 폴백 · 예외 없음).
+ * PR #24 — 가사 로드(상태 구분) — 읽기 전용 가사 모달 전용.
+ *  · 인라인 `track.lrcText` → 즉시 `ok` (네트워크 · IndexedDB 불필요)
+ *  · `track.hasLyrics === false` → `none` (가사 없음 안내)
+ *  · URL 가사는 기존 `dmp_media_cache_v1` `lrc` 레코드(메모리 → IndexedDB)를 100% 재사용하고,
+ *    없을 때만 fetch → 성공(비어 있지 않은 본문)일 때만 `text/plain; charset=utf-8` Blob 저장.
+ *  · 실패(네트워크 · HTTP · CORS)는 `error` — 빈 가사로 영구 캐시하지 않는다(재시도 가능).
  */
-export function fetchAndCacheLrc(track: Track | null | undefined): Promise<string | null> {
-  if (!track || !track.lrcUrl) return Promise.resolve(null);
-  const url = track.lrcUrl;
-  if (isInlineOrBlobUrl(url)) return fetchLrcText(url);
+export function loadLrcForTrack(track: Track | null | undefined): Promise<LrcLoadResult> {
+  if (!track) return Promise.resolve({ status: 'none' });
+  if (typeof track.lrcText === 'string' && track.lrcText.trim()) return Promise.resolve({ status: 'ok', text: track.lrcText });
+  if (track.hasLyrics === false) return Promise.resolve({ status: 'none' });
+  const url = track.lrcUrl || '';
+  if (!url) return Promise.resolve({ status: 'none' });
+  if (isInlineOrBlobUrl(url)) return fetchLrcResult(url);
   const key = mediaCacheKey(track, 'lrc');
   const running = inflightLrc.get(key);
   if (running) return running;
-  const job = (async (): Promise<string | null> => {
+  const job = (async (): Promise<LrcLoadResult> => {
     try {
       const cached = await getCachedLrcText(track);
-      if (cached != null) return cached;
-      let res: Response;
-      try {
-        res = await fetch(url);
-      } catch {
-        return null;
-      }
-      if (!res || !res.ok) return null;
-      let text: string;
-      try {
-        text = await res.text();
-      } catch {
-        return null;
-      }
-      if (!text) return null;
+      if (cached != null) return { status: 'ok', text: cached };
+      const fetched = await fetchLrcResult(url);
+      if (fetched.status !== 'ok') return fetched;
+      const text = fetched.text;
       lrcTexts.set(key, { text, trackId: track.id });
       try {
         const db = await openDb();
@@ -438,15 +448,26 @@ export function fetchAndCacheLrc(track: Track | null | undefined): Promise<strin
       } catch {
         /* IndexedDB 실패해도 이번 세션 메모리 텍스트로 계속 표시 */
       }
-      return text;
+      return { status: 'ok', text };
     } catch {
-      return null;
+      return { status: 'error' };
     } finally {
       inflightLrc.delete(key);
     }
   })();
   inflightLrc.set(key, job);
   return job;
+}
+
+/**
+ * lrc 가사 로드 — 메모리 → IndexedDB 히트 시 네트워크 재요청 0회로 즉시 반환.
+ * 없으면 fetch → `text/plain; charset=utf-8` Blob 저장 후 텍스트 반환.
+ * 실패(오프라인 · CORS · IndexedDB 불가) · 빈 가사는 null(호출부가 빈 가사 폴백 · 예외 없음 · 빈 값 미캐시).
+ */
+export function fetchAndCacheLrc(track: Track | null | undefined): Promise<string | null> {
+  return loadLrcForTrack(track)
+    .then((res) => (res.status === 'ok' ? res.text : null))
+    .catch(() => null);
 }
 
 /**

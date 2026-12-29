@@ -1,7 +1,7 @@
 {
   "projectId": "daily-music-player",
-  "version": 13,
-  "updatedAt": "2026-12-30T00:18:46+09:00",
+  "version": 14,
+  "updatedAt": "2026-12-30T03:42:39+09:00",
   "defaultLang": "ko",
   "langs": [
     "ko",
@@ -298,7 +298,17 @@
       "editPackHint": "팩 코드를 직접 쓰거나 아래 칩을 눌러 골라요",
       "editVerseNotInIndex": "정본 인덱스에 없는 구절이에요 (그대로 저장할 수 있어요)",
       "editErrVerseRefLong": "성구 참조는 120자까지 입력할 수 있어요.",
-      "editErrPackLong": "팩은 60자까지 입력할 수 있어요."
+      "editErrPackLong": "팩은 60자까지 입력할 수 있어요.",
+      "lyricsAction": "📄 가사",
+      "lyricsViewAria": "{title} 가사 보기",
+      "lyricsModalAria": "가사 보기",
+      "lyricsLoading": "가사 불러오는 중…",
+      "lyricsLoadError": "가사를 불러오지 못했어요",
+      "lyricsRetry": "다시 시도",
+      "lyricsNone": "이 노래에는 가사가 없어요.",
+      "lyricsCopy": "복사",
+      "lyricsCopied": "가사를 복사했어요",
+      "lyricsCopyError": "복사하지 못했어요"
     },
     "en": {
       "appName": "Daily Music Player",
@@ -589,7 +599,17 @@
       "editPackHint": "Type a pack code or tap a chip below",
       "editVerseNotInIndex": "Not in the canonical verse index (you can still save it)",
       "editErrVerseRefLong": "A verse reference can be up to 120 characters.",
-      "editErrPackLong": "A pack can be up to 60 characters."
+      "editErrPackLong": "A pack can be up to 60 characters.",
+      "lyricsAction": "📄 Lyrics",
+      "lyricsViewAria": "View lyrics for {title}",
+      "lyricsModalAria": "Lyrics viewer",
+      "lyricsLoading": "Loading lyrics…",
+      "lyricsLoadError": "Couldn't load the lyrics",
+      "lyricsRetry": "Try again",
+      "lyricsNone": "No lyrics for this song.",
+      "lyricsCopy": "Copy",
+      "lyricsCopied": "Lyrics copied",
+      "lyricsCopyError": "Couldn't copy"
     },
     "ja": {
       "appName": "Daily Music Player",
@@ -880,7 +900,17 @@
       "editPackHint": "パックコードを入力するか、下のチップをタップ",
       "editVerseNotInIndex": "正典インデックスにない聖句です（そのまま保存できます）",
       "editErrVerseRefLong": "聖句参照は120文字まで入力できます。",
-      "editErrPackLong": "パックは60文字まで入力できます。"
+      "editErrPackLong": "パックは60文字まで入力できます。",
+      "lyricsAction": "📄 歌詞",
+      "lyricsViewAria": "{title} の歌詞を見る",
+      "lyricsModalAria": "歌詞ビューア",
+      "lyricsLoading": "歌詞を読み込み中…",
+      "lyricsLoadError": "歌詞を読み込めませんでした",
+      "lyricsRetry": "再試行",
+      "lyricsNone": "この曲には歌詞がありません。",
+      "lyricsCopy": "コピー",
+      "lyricsCopied": "歌詞をコピーしました",
+      "lyricsCopyError": "コピーできませんでした"
     }
   }
 }

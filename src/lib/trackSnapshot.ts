@@ -39,6 +39,7 @@ function toMeta(track: Track): Track {
   if (track.videoSrc) meta.videoSrc = track.videoSrc;
   if (track.lrcText) meta.lrcText = track.lrcText;
   if (track.lrcUrl) meta.lrcUrl = track.lrcUrl;
+  if (typeof track.hasLyrics === 'boolean') meta.hasLyrics = track.hasLyrics;
   if (typeof track.durationSec === 'number' && Number.isFinite(track.durationSec)) meta.durationSec = track.durationSec;
   if (typeof track.createdAt === 'number' && Number.isFinite(track.createdAt)) meta.createdAt = track.createdAt;
   if (track.authorUid) meta.authorUid = track.authorUid;
@@ -105,6 +106,7 @@ function sanitize(raw: unknown): Track | null {
   if (typeof o.videoSrc === 'string' && o.videoSrc) tr.videoSrc = o.videoSrc;
   if (typeof o.lrcText === 'string' && o.lrcText) tr.lrcText = o.lrcText;
   if (typeof o.lrcUrl === 'string' && o.lrcUrl) tr.lrcUrl = o.lrcUrl;
+  if (typeof o.hasLyrics === 'boolean') tr.hasLyrics = o.hasLyrics;
   if (typeof o.durationSec === 'number' && Number.isFinite(o.durationSec)) tr.durationSec = o.durationSec;
   if (typeof o.createdAt === 'number' && Number.isFinite(o.createdAt)) tr.createdAt = o.createdAt;
   if (typeof o.authorUid === 'string' && o.authorUid) tr.authorUid = o.authorUid;

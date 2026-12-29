@@ -587,6 +587,8 @@ export function docToTrack(id: string, d: Record<string, unknown>): Track | null
     videoSrc: mediaType === 'video' ? videoUrl || undefined : videoUrl || undefined,
     lrcText,
     lrcUrl: lrcText ? undefined : str(d.lrcUrl) || undefined,
+    /* PR #24 — 가사 유무 명시(선택 필드) */
+    hasLyrics: typeof d.hasLyrics === 'boolean' ? d.hasLyrics : undefined,
     durationSec: num(d.durationSec),
     source: 'firestore',
     createdAt: millis(d.createdAt),
