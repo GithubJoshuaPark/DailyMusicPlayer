@@ -21,6 +21,7 @@ import {
   getFirebase,
 } from './firebase';
 import { evictTrackMedia } from './mediaCache';
+import { parseVerseRef } from './verseRefParser';
 import type {
   AuthUser,
   MediaType,
@@ -228,6 +229,12 @@ export interface UploadFormValues {
   mediaFile: File | null;
   jacketFile: File | null;
   lrcFile: File | null;
+  /** PR #15 — 성구 참조(선택). 예 `1 Corinthians 2:12` · `고전 2:12` → `verseKey` 도 함께 저장 */
+  verseRef?: string;
+  /** PR #15 — 팩(선택). 예 `tms60-26` */
+  pack?: string;
+  /** PR #15 — 원본 미디어 파일명(선택). 예 `dbt60-2026-12-29-tms60-26-1cor2-12.mp3` */
+  originalFileName?: string;
 }
 
 export function validateMediaFile(file: FileLike | null | undefined): string | null {
@@ -446,6 +453,11 @@ export async function uploadTrack(input: UploadTrackInput): Promise<UploadTrackR
   const title = input.title.trim();
   const artist = input.artist.trim();
   const memo = input.memo.trim();
+  /* PR #15 — 성구 메타(선택): verseRef 가 있으면 표준 verseKey 도 파서로 파생 저장 · 규칙(`hasOnly` 없음) 변경 0건 */
+  const verseRef = String(input.verseRef ?? '').trim();
+  const pack = String(input.pack ?? '').trim();
+  const originalFileName = String(input.originalFileName ?? '').trim().slice(0, 200);
+  const verseKey = verseRef ? parseVerseRef(verseRef).verseKey : null;
   try {
     const fb = await getFirebase();
     const F = fb.fsMod;
@@ -465,6 +477,11 @@ export async function uploadTrack(input: UploadTrackInput): Promise<UploadTrackR
     if (jacketUrl) docData.jacketUrl = jacketUrl;
     /* PR #12 — 자켓 isDark 는 선택 필드(boolean)일 때만 저장 · firestore.rules 변경 0건(유연 스키마) */
     if (typeof input.jacketIsDark === 'boolean') docData.isDark = input.jacketIsDark;
+    /* PR #15 — 성구 메타(선택) — 선택 필드만 저장 · firestore.rules 변경 0건(유연 스키마) */
+    if (verseRef) docData.verseRef = verseRef;
+    if (verseKey) docData.verseKey = verseKey;
+    if (pack) docData.pack = pack;
+    if (originalFileName) docData.originalFileName = originalFileName;
     if (lrcText) {
       docData.lrc = lrcText;
       if (lrcUrl) docData.lrcUrl = lrcUrl;
@@ -501,6 +518,10 @@ export async function uploadTrack(input: UploadTrackInput): Promise<UploadTrackR
     mediaType: mediaKind.mediaType,
     memo: memo || undefined,
     isDark: typeof input.jacketIsDark === 'boolean' ? input.jacketIsDark : undefined,
+    verseKey: verseKey || undefined,
+    verseRef: verseRef || undefined,
+    pack: pack || undefined,
+    originalFileName: originalFileName || undefined,
     storagePaths: paths,
   };
   return { track };

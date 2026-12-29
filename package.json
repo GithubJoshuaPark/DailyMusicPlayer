@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "npm run typecheck && vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "test:verse": "node scripts/test_verseRefParser.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -516,7 +516,7 @@ export function firebaseStorageUrl(path: string): string {
 /**
  * Firestore `tracks/{docId}` 문서 → Track (HQ PR #52 규칙 정본).
  * 필수: authorUid · title(1~120) · visibility('public'|'private') · mediaType('audio'|'video') · createdAt
- * 선택: memo(≤2,000) · durationSec(0~86400) · artist · album · audioUrl · videoUrl · jacketUrl · lrc · lrcUrl · storagePaths
+ * 선택: memo(≤2,000) · durationSec(0~86400) · artist · album · audioUrl · videoUrl · jacketUrl · lrc · lrcUrl · storagePaths · isDark · verseKey · verseRef · pack · originalFileName(PR #15)
  * 규칙 정본과 다른 문서(visibility 없음 · 미디어 URL/경로 없음)는 Track 으로 만들지 않는다.
  */
 export function docToTrack(id: string, d: Record<string, unknown>): Track | null {
@@ -552,6 +552,11 @@ export function docToTrack(id: string, d: Record<string, unknown>): Track | null
     mediaType,
     memo: str(d.memo) || undefined,
     isDark: typeof d.isDark === 'boolean' ? d.isDark : undefined,
+    /* PR #15 — 성구 메타(선택) */
+    verseKey: str(d.verseKey) || undefined,
+    verseRef: str(d.verseRef) || undefined,
+    pack: str(d.pack) || undefined,
+    originalFileName: str(d.originalFileName) || undefined,
     storagePaths,
   };
 }

@@ -5,7 +5,13 @@
 - 라이브: https://githubjoshuapark.github.io/DailyMusicPlayer/
 - 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR)
 
-## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11 · PR #12 · PR #13 · PR #14)
+## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11 · PR #12 · PR #13 · PR #14 · PR #15)
+
+- 🏷️ **성구 참조 자동 파싱 + 업로드 폼 프리필(PR #15)** — 업로드할 파일을 고르면 파일명(없으면 제목·아티스트)에서 성구 참조를 조용히 읽어 업로드 시트의 **`성구 참조(선택)` · `팩(선택)`** 에 자동으로 채워 줍니다(직접 수정/삭제 가능 · 고친 값은 자동 프리필이 덮어쓰지 않음) · 입력한 성구 참조가 표준 키로 읽히면 `표준 키: 1cor-2-12` 배지를 보여 줍니다. 저장할 때 선택 필드 `verseKey` · `verseRef` · `pack` · `originalFileName` 을 `tracks/{trackId}` 에 함께 저장합니다(`firestore.rules` 변경 0). **성경 구절이 아닌 파일명(`song.mp3` · `IMG_1234.mp3` · `안쪽의 등불`)은 절대 차단하지 않고 `{ verseKey: null, verseRef: null, pack: null }` 로 조용히 통과합니다.**
+  - **파일명 규칙**: `dbt60-{YYYY-MM-DD}-{pack}-{NN}-{verseKey}.{ext}` — 예 `dbt60-2026-12-29-tms60-26-1cor2-12.mp3` → `{ verseKey: '1cor-2-12', verseRef: '1 Corinthians 2:12', pack: 'tms60-26' }` (파일명의 `{pack}-{NN}` 이 Firestore `pack` 값)
+  - **자유 성구 표기**: `1Cor2:12` · `1 Corinthians 2:12` · `1John 5:13` · `Revelation 3:20` · `고전 2:12` · `계 3:20` · 복수 절 `1cor 2:12-13` → `1cor-2-12_13`
+  - **표준 `verseKey`**: 소문자 영문 약어 + `-` + 장 + `-` + 절 — 예 `1cor-2-12` · `1john-5-13` · `1cor-3-16` · `john-1-12` · `rev-3-20` (복수 절 `1cor-2-12_13`) · 정본 파서 `src/lib/verseRefParser.ts` · 단위 테스트 `npm run test:verse`(33 checks)
+  - **기존 공개 6곡 백필**: 2026-12-29 Admin SDK `merge: true` 로 선택 필드만 추가(스킵 0 · 실패 0) + 내부 공급원 버전 `meta/publicTracks` 검증/생성 — 아래 「내부 공급원 버전」 참고
 
 - ✈️ **비행기 모드 오프라인 메타 스냅샷(PR #14)** — Firestore `tracks` 조회가 성공하면 **공개(`visibility === 'public'`) 곡만** 추려 경량 메타(`title · artist · audioSrc · jacketSrc · lrc · isDark · durationSec · authorUid …`)를 `localStorage.dmp_tracks_meta_v1` 에 저장합니다(비공개 곡 0건 · 파싱 실패·용량 초과는 조용히 무시) · 오프라인/타임아웃/실패로 재실행하면 로컬 샘플 대신 마지막 공개 플레이리스트를 복원(`출처 칩: 오프라인 저장본` · i18n v8)하고, IndexedDB `dmp_media_cache_v1` 에 캐시된 곡은 `blob:` URL 로 자켓·가사·재생까지 이어집니다 · 스냅샷도 없을 때만 기존 `SAMPLE_TRACKS` 폴백 · 최신화는 업로드·공개 범위 전환·삭제·메모마다 자동
 
@@ -33,7 +39,7 @@
 - 👤 **로그인(Firebase `joshua-24f46`)** — Google 계정 · 이메일/비밀번호(인증 메일) · 비밀번호 재설정 · 로그아웃 · 세션 복원
 - 🗂️ **Firestore `tracks` 조회** — 공개 트랙 + 로그인 사용자의 내 곡(비공개 포함) · 규칙 오류/오프라인이면 PR #14 공개 스냅샷(`dmp_tracks_meta_v1`) 복원 → 스냅샷도 없을 때만 로컬 샘플 트랙 폴백
 - 👓 **노안 배려 & 감각** — 글자 크기 4단계(기본 +2px) · 손글씨체 6종 + 기본 정자체(손글씨는 앱 전체 Bold 700) · 라이트/다크 · 유리(glass) 카드 · 390×844 모바일 우선 · 가로 넘침 0px
-- 🌐 **UI i18n** — `data/daily-music-player_i18n.json` (`ko / en / ja`)
+- 🌐 **UI i18n** — `data/daily-music-player_i18n.json` (`ko / en / ja` · PR #15 **v9 256키** · RTDB `/i18n/daily-music-player` 동기화)
 - 📲 **PWA** — `public/sw.js`(캐시 이름 빌드 시 `dmp-YYYYMMDD-HHmmss-shortSha` 자동 주입) · manifest · 아이콘(피치 헤드폰 턴테이블 요정 — `apple-touch-icon.png` 180 · `icon-192.png` · `icon-512.png` · `favicon-32.png`)
 
 ### 첫 실행 샘플 트랙
@@ -47,6 +53,7 @@
 npm ci
 npm run dev        # http://localhost:5173/DailyMusicPlayer/
 npm run typecheck  # tsc --noEmit (src + vite.config.ts)
+npm run test:verse # PR #15 성구 참조 파서 단위 테스트(33 checks)
 npm run build      # typecheck + vite build → dist/
 npm run preview    # dist 미리보기
 ```
@@ -59,7 +66,8 @@ npm run preview    # dist 미리보기
 
 ## Firebase 백엔드 문서 약속 (HQ PR #52 규칙 정본)
 
-- `tracks/{trackId}` 필수: `authorUid` · `title`(1~120자) · `visibility`(`public|private`) · `mediaType`(`audio|video`) · `createdAt`(`serverTimestamp()`) / 선택: `memo`(≤2,000자) · `durationSec` · `artist` · `album` · `audioUrl` · `videoUrl` · `jacketUrl` · `lrc` · `lrcUrl` · `storagePaths` · `isDark`(PR #12 · boolean · 기존 3곡 백필 완료)
+- `tracks/{trackId}` 필수: `authorUid` · `title`(1~120자) · `visibility`(`public|private`) · `mediaType`(`audio|video`) · `createdAt`(`serverTimestamp()`) / 선택: `memo`(≤2,000자) · `durationSec` · `artist` · `album` · `audioUrl` · `videoUrl` · `jacketUrl` · `lrc` · `lrcUrl` · `storagePaths` · `isDark`(PR #12 · boolean · 기존 3곡 백필 완료) · **`verseKey` · `verseRef` · `pack` · `originalFileName`**(PR #15 · string · 공개 6곡 백필 완료 · `firestore.rules` 변경 0)
+- **내부 공급원 버전 `meta/publicTracks` (PR #15)**: DMP 에 추가/변경이 있을 때 버전을 올린다 — `{ version: int ≥ 1, count: 공개 트랙 수, updatedAt: serverTimestamp }`. `firestore.rules` 에 `meta/*` 규칙이 없어 **클라이언트 직접 쓰기는 불가**(규칙 변경 없음). 역할 분담: ① 1회성 점검/백필은 Admin SDK 스크립트가 수행(2026-12-29 기존 공개 6곡 백필에서 없어서 생성 `version: 1` · `count: 6`) ② 앞으로의 자동 bump 은 **HQ 서버 트리거 `onDocumentWritten('tracks/{trackId}')`**(`pickle-prjs-dash-board/functions`)가 곡 쓰기와 원자적으로 `version + 1` · `count` 재계산 · `updatedAt` 갱신 — HQ 후속 작업입니다.
 - `tracks/{trackId}/comments/{commentId}` 정확히 5필드: `authorUid` · `author`(1~30자) · `body`(1~1,000자) · `createdAt` · `updatedAt`
 - Callable(`asia-northeast3`): `createTrackUploadUrl` · `updateTrackVisibility` · `deleteTrackMedia` (+ 트리거 `onTrackDeleted`) · Storage `music/{uid}/{trackId}/{fileName}`
 

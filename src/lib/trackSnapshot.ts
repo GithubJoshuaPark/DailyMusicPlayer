@@ -44,6 +44,11 @@ function toMeta(track: Track): Track {
   if (track.authorUid) meta.authorUid = track.authorUid;
   if (track.memo) meta.memo = track.memo;
   if (typeof track.isDark === 'boolean') meta.isDark = track.isDark;
+  /* PR #15 — 성구 메타(선택)도 오프라인 스냅샷에 함께 저장 */
+  if (track.verseKey) meta.verseKey = track.verseKey;
+  if (track.verseRef) meta.verseRef = track.verseRef;
+  if (track.pack) meta.pack = track.pack;
+  if (track.originalFileName) meta.originalFileName = track.originalFileName;
   if (track.storagePaths) meta.storagePaths = { ...track.storagePaths };
   return meta;
 }
@@ -102,6 +107,10 @@ function sanitize(raw: unknown): Track | null {
   if (typeof o.authorUid === 'string' && o.authorUid) tr.authorUid = o.authorUid;
   if (typeof o.memo === 'string' && o.memo) tr.memo = o.memo;
   if (typeof o.isDark === 'boolean') tr.isDark = o.isDark;
+  if (typeof o.verseKey === 'string' && o.verseKey) tr.verseKey = o.verseKey;
+  if (typeof o.verseRef === 'string' && o.verseRef) tr.verseRef = o.verseRef;
+  if (typeof o.pack === 'string' && o.pack) tr.pack = o.pack;
+  if (typeof o.originalFileName === 'string' && o.originalFileName) tr.originalFileName = o.originalFileName;
   if (o.storagePaths && typeof o.storagePaths === 'object') {
     const sp = o.storagePaths as Record<string, unknown>;
     const out: TrackStoragePaths = {};
