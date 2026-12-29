@@ -5,7 +5,9 @@
 - 라이브: https://githubjoshuapark.github.io/DailyMusicPlayer/
 - 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR)
 
-## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11 · PR #12 · PR #13 · PR #14 · PR #15 · PR #16 · PR #17 · PR #19 · PR #20 · PR #21 · PR #23)
+## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11 · PR #12 · PR #13 · PR #14 · PR #15 · PR #16 · PR #17 · PR #19 · PR #20 · PR #21 · PR #23 · PR #24)
+
+- 📄 **가사 보기 모달 + 모든 곡 스와이프/⋯ 가사 액션(PR #24)** — 플레이리스트의 **모든 곡 행**에서 `←` 왼쪽 스와이프 또는 우측 `⋯` 버튼으로 액션 트레이를 엽니다. 본인 곡·관리자 타인 곡은 4버튼(**`📄 가사`** · `🔒 비공개/🌐 공개` · `✏️ 수정` · `삭제`/`관리자 삭제`, 트레이 260px/288px), 일반·타인·샘플 곡은 **`📄 가사` 1버튼 트레이**(96px)만 노출합니다(기존 비공개/공개·수정·삭제 동작과 `ConfirmDialog` 100% 유지 · 세로 스크롤 방해 없는 `|dx| > |dy|` 축 잠금 유지). **`📄 가사`** 를 누르면 현재 재생 중인 곡을 멈추지 않고 **읽기 전용 가사 모달(`LyricsModal.tsx`)** 이 열려 다른 곡의 가사도 바로 볼 수 있습니다 — 상단에 곡 제목 · 아티스트 · (있으면) `verseRef` 배지 · `×`, 본문은 LRC 타임코드를 제거한 줄바꿈 가사(스크롤 가능), 하단은 **`복사`**(클립보드 + `가사를 복사했어요` 토스트) · `닫기`. `hasLyrics === false` 또는 빈 가사는 `이 노래에는 가사가 없어요.` 안내, 로딩 중 표시와 실패 시 `다시 시도` 버튼을 보여 주며 **실패·빈 가사는 절대 영구 캐시하지 않습니다**. 가사는 기존 IndexedDB `dmp_media_cache_v1` `lrc` 레코드를 100% 재사용해 성공 시에만 저장하고, 한 번 본 가사는 2회차·새로고침·오프라인에서 **네트워크 요청 0건으로 즉시 표시**합니다. 메인 가사 패널(`.lyrics`/`.lyrics-list`)과 모달 본문(`.lyrics-modal-body`)은 `overflow-x: hidden` · `overscroll-behavior-x: none` · `touch-action: pan-y` · 줄 `overflow-wrap: anywhere` 로 모바일 좌우 흔들림·가로 스크롤을 잠급니다 · i18n v14(299키 · ko/en/ja · 신규 10키)
 
 - ✏️ **본인 · 관리자 곡 정보 수정 시트 + revision(PR #23)** — 본인 곡 또는 관리자 타인 곡의 `←` 스와이프 트레이 / `⋯` 메뉴에 **`✏️ 수정`** 이 생겼습니다(타인 곡 비관리자는 여전히 미노출 · sample 곡 제외). 편집 시트(`EditTrackSheet.tsx`)는 지금 값으로 프리필된 **제목(필수 1~120자)** · **아티스트/출처(≤80자)** · **성구 참조**(DBT60 정본 `verse-index.json` 자동완성 + 부드러운 오타 경고) · **팩**(정본 4팩 빠른 칩) · **메모(≤2,000자)** 5필드를 보여 주고, 저장하면 HQ Callable `updateTrackMeta({ trackId, title, artist, verseRef, pack, memo })`(30초 타임아웃)가 권한(작성자 또는 admin) 검증 · `verseKey` 재파생 · `revision` 원자 증가(1→2) · `updatedAt` 갱신을 수행합니다. 성공하면 `remoteTracks` · `offlineTracks` · `saveTracksMetaSnapshot` 에 `revision · verseRef · verseKey · pack · title · artist · memo · updatedAt` 이 **즉시** 반영됩니다(목록 행 · 스냅샷 · 오프라인 저장본). 저장 중에는 버튼·입력이 비활성화(`저장 중…`)되고 완료/실패 토스트가 뜹니다 — 실패(`permission-denied` · `unauthenticated` · `invalid-argument` · `not-found` · `network`) 시 기존 값 유지 + 오류 토스트. 관리자가 타인 곡을 수정하면 시트에 **`ADMIN`** 배지와 안내 문구가 붙습니다 · i18n v13(289키 · ko/en/ja)
 
@@ -44,13 +46,13 @@
 - 📃 **플레이리스트 시트** — 트랙 목록 · 검색 미리보기(제목·가수·앨범) · 재생 중 표시 · 길이
 - 📚 **플레이리스트 조회** — 검색(제목 · 가수 · 메모) + 필터 칩 `전체 / 공개 / 내 곡 / 오디오 / 비디오` · 공개 범위 🌐/🔒 칩 · 영상 🎬 칩
 - ⬆️ **음악 올리기(`＋ 올리기`)** — 로그인 전용(비로그인 클릭 시 로그인 안내) · 제목 · 아티스트 · 메모 · 공개 범위(기본 🔒 나만보기) · MP3/M4A/MP4/WebM(≤5MB) · 자켓(원본 ≤10MB → WebP 자동 압축 1024px · q=0.82 ≤2MB) · 가사 `.lrc` / `.txt`(≤64KB) · 단계별 진행(미디어/자켓/가사/곡 정보) → Storage 업로드 세션 PUT → Firestore `tracks` 저장 → 목록 즉시 반영 · 자동 선택
-- 🔁 **내 곡 관리** — 내 곡 행을 `←` 스와이프(또는 우측 `⋯` 버튼) → `🔒 비공개` ↔ `🌐 공개` 전환(Storage 메타데이터 + 문서 동기화) · `✏️ 수정`(PR #23 — 곡 정보 수정 시트) · `삭제`(확인 다이얼로그 → 문서 + Storage 미디어 정리) — PR #16 좌우 스와이프 트레이 · **관리자(PR #20)** 는 타인 Firestore 곡에도 같은 트레이로 `비공개 전환` · `✏️ 수정`(PR #23 · ADMIN 배지) + `관리자 삭제`(ADMIN 경고 모달 → HQ `deleteSongAndEtcByAdmin`)
+- 🔁 **곡 관리 트레이** — 모든 곡 행 `⋯`/`←` 스와이프 → **`📄 가사`**(PR #24 · 읽기 전용 가사 모달) 공통 + 내 곡은 `🔒 비공개` ↔ `🌐 공개` 전환(Storage 메타데이터 + 문서 동기화) · `✏️ 수정`(PR #23 — 곡 정보 수정 시트) · `삭제`(확인 다이얼로그 → 문서 + Storage 미디어 정리) — PR #16 좌우 스와이프 트레이 · 일반·타인·샘플 곡은 `📄 가사` 1버튼 트레이(PR #24) · **관리자(PR #20)** 는 타인 Firestore 곡에도 같은 4버튼 트레이로 `비공개 전환` · `✏️ 수정`(PR #23 · ADMIN 배지) + `관리자 삭제`(ADMIN 경고 모달 → HQ `deleteSongAndEtcByAdmin`)
 - 📝 **메모** — 원곡 작성자는 Firestore `tracks/{id}.memo` 저장·수정(≤2,000자) · 샘플 트랙은 기존 로컬 메모 그대로
 - 💬 **YouTube형 댓글** — 공개 트랙 최신 20건 + `더 보기` 페이지네이션 · 작성(1~1,000자) · 본인 수정/삭제 · 원곡 작성자 타인 댓글 삭제 · 비공개/샘플 트랙 안내
 - 👤 **로그인(Firebase `joshua-24f46`)** — Google 계정 · 이메일/비밀번호(인증 메일) · 비밀번호 재설정 · 로그아웃 · 세션 복원
 - 🗂️ **Firestore `tracks` 조회** — 공개 트랙 + 로그인 사용자의 내 곡(비공개 포함) · 규칙 오류/오프라인이면 PR #14 공개 스냅샷(`dmp_tracks_meta_v1`) 복원 → 스냅샷도 없을 때만 로컬 샘플 트랙 폴백
 - 👓 **노안 배려 & 감각** — 글자 크기 4단계(기본 +2px) · 손글씨체 6종 + 기본 정자체(손글씨는 앱 전체 Bold 700) · 라이트/다크 · 유리(glass) 카드 · 390×844 모바일 우선 · 가로 넘침 0px
-- 🌐 **UI i18n** — `data/daily-music-player_i18n.json` (`ko / en / ja` · PR #23 **v13 289키** · RTDB `/i18n/daily-music-player` 동기화)
+- 🌐 **UI i18n** — `data/daily-music-player_i18n.json` (`ko / en / ja` · PR #24 **v14 299키** · RTDB `/i18n/daily-music-player` 동기화)
 - 📲 **PWA** — `public/sw.js`(캐시 이름 빌드 시 `dmp-YYYYMMDD-HHmmss-shortSha` 자동 주입) · manifest · 아이콘(피치 헤드폰 턴테이블 요정 — `apple-touch-icon.png` 180 · `icon-192.png` · `icon-512.png` · `favicon-32.png`)
 
 ### 첫 실행 샘플 트랙

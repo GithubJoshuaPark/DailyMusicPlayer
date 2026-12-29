@@ -24,6 +24,8 @@ interface PlaylistTabProps {
   /** PR #23 — 본인/관리자 곡 `✏️ 수정` → 곡 정보 수정 시트 */
   onRequestEdit: (track: Track) => void;
   onRequestDelete: (track: Track) => void;
+  /** PR #24 — 모든 곡 `📄 가사` → 읽기 전용 가사 모달 */
+  onRequestLyrics: (track: Track) => void;
 }
 
 export type PlaylistFilter = 'all' | 'public' | 'mine' | 'audio' | 'video';
@@ -83,6 +85,7 @@ export function PlaylistTab({
   onToggleVisibility,
   onRequestEdit,
   onRequestDelete,
+  onRequestLyrics,
 }: PlaylistTabProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<PlaylistFilter>('all');
@@ -215,6 +218,7 @@ export function PlaylistTab({
                 onToggleVisibility={onToggleVisibility}
                 onRequestEdit={onRequestEdit}
                 onRequestDelete={onRequestDelete}
+                onRequestLyrics={onRequestLyrics}
               />
             );
           })}
