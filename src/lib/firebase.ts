@@ -544,16 +544,43 @@ export function normalizeStoragePaths(v: unknown): TrackStoragePaths | undefined
   return out.media || out.jacket || out.lrc ? out : undefined;
 }
 
-/** Storage 객체 경로 → 토큰 없는 공개 다운로드 주소(Storage 보안 규칙을 그대로 따른다) */
-export function firebaseStorageUrl(path: string): string {
+/**
+ * P0-② — 트랙 미디어 버전 값: `revision` 우선(`r1` · `r2` …), 없으면 `updatedAt`(ms), 둘 다 없으면 ''.
+ * 같은 Storage 경로에 파일을 덮어써도 브라우저의 1년 HTTP 캐시를 안전하게 우회하기 위한 쿼리 값이다.
+ */
+export function trackMediaVersion(track: { revision?: number; updatedAt?: number } | null | undefined): string {
+  if (!track) return '';
+  if (typeof track.revision === 'number' && Number.isInteger(track.revision) && track.revision >= 1) return `r${track.revision}`;
+  if (typeof track.updatedAt === 'number' && Number.isFinite(track.updatedAt) && track.updatedAt > 0) return String(track.updatedAt);
+  return '';
+}
+
+/**
+ * P0-② — URL 에 버전 쿼리(`v=...`)를 붙인다. 이미 쿼리가 있으면 `&`, 없으면 `?`(기존 쿼리 보존 · 기존 `v=` 는 새 값으로 교체).
+ * 로컬 상대 경로(샘플 트랙) · 빈 URL · 빈 버전 값은 원본 URL 을 그대로 돌려준다.
+ */
+export function appendMediaVersion(url: string, version: string | number | null | undefined): string {
+  if (!url) return url;
+  if (!/^https?:\/\//i.test(url)) return url;
+  const v = version === null || version === undefined ? '' : String(version);
+  if (!v) return url;
+  const encoded = encodeURIComponent(v);
+  if (/([?&])v=[^&#]*/.test(url)) return url.replace(/([?&])v=[^&#]*/, `$1v=${encoded}`);
+  return `${url}${url.includes('?') ? '&' : '?'}v=${encoded}`;
+}
+
+/** Storage 객체 경로 → 토큰 없는 공개 다운로드 주소(Storage 보안 규칙을 그대로 따른다)
+ *  P0-② — 선택 `version` 을 넘기면 `&v=...` 버전 쿼리를 붙인다. */
+export function firebaseStorageUrl(path: string, version?: string | number | null): string {
   if (!path) return '';
-  return (
+  const base = (
     'https://firebasestorage.googleapis.com/v0/b/' +
     FIREBASE_CONFIG.storageBucket +
     '/o/' +
     encodeURIComponent(path) +
     '?alt=media'
   );
+  return appendMediaVersion(base, version);
 }
 
 /**
@@ -573,8 +600,15 @@ export function docToTrack(id: string, d: Record<string, unknown>): Track | null
   const hasMedia = !!(audioUrl || videoUrl || storagePaths?.media);
   if (!hasMedia) return null;
 
+  /* P0-② — 곡별 revision · updatedAt (HQ updateTrackMeta 가 갱신) */
+  const revision = typeof d.revision === 'number' && Number.isInteger(d.revision) && d.revision >= 1 ? d.revision : undefined;
+  const updatedAt = millis(d.updatedAt) || undefined;
+  /* P0-② — 같은 Storage 경로에 덮어써도 1년 HTTP 캐시를 우회하도록 모든 미디어 URL 에 버전 쿼리 부착 */
+  const version = trackMediaVersion({ revision, updatedAt });
+  const audioUrlV = appendMediaVersion(audioUrl, version);
+  const videoUrlV = appendMediaVersion(videoUrl, version);
   // 영상 트랙도 자켓 모드에서 <audio> 로 이어 들을 수 있게 같은 주소를 audioSrc 로도 쓴다.
-  const primary = mediaType === 'video' ? videoUrl || audioUrl : audioUrl || videoUrl;
+  const primary = mediaType === 'video' ? videoUrlV || audioUrlV : audioUrlV || videoUrlV;
   const lrcText = str(d.lrc) || undefined;
   return {
     id: `fs-${id}`,
@@ -583,10 +617,10 @@ export function docToTrack(id: string, d: Record<string, unknown>): Track | null
     artist: str(d.artist),
     album: str(d.album) || undefined,
     audioSrc: primary,
-    jacketSrc: str(d.jacketUrl),
-    videoSrc: mediaType === 'video' ? videoUrl || undefined : videoUrl || undefined,
+    jacketSrc: appendMediaVersion(str(d.jacketUrl), version),
+    videoSrc: mediaType === 'video' ? videoUrlV || undefined : videoUrlV || undefined,
     lrcText,
-    lrcUrl: lrcText ? undefined : str(d.lrcUrl) || undefined,
+    lrcUrl: lrcText ? undefined : appendMediaVersion(str(d.lrcUrl), version) || undefined,
     /* PR #24 — 가사 유무 명시(선택 필드) */
     hasLyrics: typeof d.hasLyrics === 'boolean' ? d.hasLyrics : undefined,
     durationSec: num(d.durationSec),
@@ -604,8 +638,8 @@ export function docToTrack(id: string, d: Record<string, unknown>): Track | null
     originalFileName: str(d.originalFileName) || undefined,
     storagePaths,
     /* PR #23 — 곡별 revision · updatedAt (HQ updateTrackMeta 가 갱신) */
-    revision: typeof d.revision === 'number' && Number.isInteger(d.revision) && d.revision >= 1 ? d.revision : undefined,
-    updatedAt: millis(d.updatedAt) || undefined,
+    revision,
+    updatedAt,
   };
 }
 
