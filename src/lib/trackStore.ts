@@ -735,11 +735,13 @@ export async function updateTrackMemo(track: Track, memo: string): Promise<strin
  * PR #23 — 곡 정보(메타) 수정 — HQ Callable `updateTrackMeta`
  * ------------------------------------------------------------------ */
 
-/** 편집 시트가 보내는 화이트리스트 5필드 (HQ `updateTrackMeta` 계약) */
+/** 편집 시트가 보내는 화이트리스트 5필드 (+ P1-③ 선택적 명시 `verseKey`) — HQ `updateTrackMeta` 계약 */
 export interface TrackMetaPatch {
   title: string;
   artist?: string;
   verseRef?: string;
+  /** P1-③ — 자동완성으로 고른 표준 키(선택). 정의된 경우에만 서버로 전달 · undefined 면 기존 5필드 그대로 */
+  verseKey?: string;
   pack?: string;
   memo?: string;
 }
@@ -783,9 +785,12 @@ interface UpdateTrackMetaResponse {
 }
 
 /**
- * PR #23 — 본인 또는 관리자 곡 정보 수정 — Callable `updateTrackMeta({ trackId, title, artist, verseRef, pack, memo })` (30초 타임아웃).
- * HQ 서버가 권한(작성자 또는 admin) · 화이트리스트 5필드 검증 · `verseKey` 재파생 · `revision` 원자 증가 · `updatedAt` 갱신을 수행한다.
+ * PR #23 — 본인 또는 관리자 곡 정보 수정 — Callable `updateTrackMeta({ trackId, title, artist, verseRef, pack, memo, verseKey? })` (30초 타임아웃).
+ * HQ 서버가 권한(작성자 또는 admin) · 화이트리스트 5필드(+선택적 명시 `verseKey`) 검증 · `verseKey` 재파생 · `revision` 원자 증가 · `updatedAt` 갱신을 수행한다.
+ * P1-③ — `patch.verseKey` 가 정의(`string`)면 trim·소문자로 payload 에 함께 보낸다(빈 문자열 포함: 사용자가 성구 참조를 비웠을 때 서버가 재파생·비움 처리).
+ *   `undefined` 면 기존 5필드 payload 그대로 보내 구버전 HQ 에서도 동작 100% 하위 호환.
  * 성공하면 서버가 돌려준 `{ revision, title, artist, verseRef, verseKey, pack, memo }` 를 반환한다.
+ *   응답에 `verseKey` 가 없거나 구버전 HQ 가 아직 미배포여도 예외 없이 기존처럼 `''` 로 폴백한다.
  */
 export async function updateTrackMeta(track: Track, patch: TrackMetaPatch): Promise<TrackMetaUpdateResult> {
   const trackId = requireDocId(track);
@@ -796,9 +801,11 @@ export async function updateTrackMeta(track: Track, patch: TrackMetaPatch): Prom
   const verseRef = String(patch.verseRef ?? '').trim();
   const pack = String(patch.pack ?? '').trim();
   const memo = String(patch.memo ?? '').trim();
+  const payload: Record<string, unknown> = { trackId, title, artist, verseRef, pack, memo };
+  if (typeof patch.verseKey === 'string') payload.verseKey = patch.verseKey.trim().toLowerCase();
   let res: UpdateTrackMetaResponse;
   try {
-    res = await callFn<UpdateTrackMetaResponse>('updateTrackMeta', { trackId, title, artist, verseRef, pack, memo }, CALL_TIMEOUT_MS);
+    res = await callFn<UpdateTrackMetaResponse>('updateTrackMeta', payload, CALL_TIMEOUT_MS);
   } catch (e) {
     throw new TrackError(trackMetaErrorKey(e));
   }
