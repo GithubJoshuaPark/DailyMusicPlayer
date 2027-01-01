@@ -7,6 +7,8 @@
  *      (`{pack}-{NN}` 를 합친 `tms60-26` 이 Firestore `pack` 값 — 2026-12-28/29 공개 곡 백필과 같은 값)
  *  · 자유 표기: `1Cor2:12` · `1 Corinthians 2:12` · `1John 5:13` · `Revelation 3:20` · `고전 2:12`
  *      · 복수 절: `1Cor 2:12-13` · `1 Corinthians 2:12,13` · `1cor2-12_13` → `1cor-2-12_13`
+ *      · 3절 이상 연속 구간은 DBT60 정본과 같이 **끝점 표기** `start_end` — `1 Corinthians 2:12-14` → `1cor-2-12_14`
+ *        (정본 `verse-index.json` 실측: `james-1-2_4` = James 1:2-4 · `1cor-12-4_6` = 1 Corinthians 12:4-6)
  *      · 파일명 확장자(.mp3/.png/…) · 경로 · `Revelation3_20_Gospel` 같은 접미사가 있어도 읽는다.
  *  · verseKey 표준: 소문자 영문 약어 + `-` + 장 + `-` + 절 (복수 절 `_` 연결)
  *      예) `1cor-2-12`, `1john-5-13`, `1cor-3-16`, `john-1-12`, `rev-3-20`, `1cor-2-12_13`
@@ -163,6 +165,8 @@ interface VerseMatch {
   book: BibleBook;
   chapter: number;
   verses: number[];
+  /** 원본 절 문자열(예 `12-14` · `12,13` · `1-3, 23-24`) — 표시용 `verseRef` 범위 보존에 쓴다 */
+  verseRaw: string;
 }
 
 function bookOfAlias(matched: string): BibleBook | null {
@@ -170,6 +174,17 @@ function bookOfAlias(matched: string): BibleBook | null {
   return COMPACT_ALIAS_MAP.get(compact) ?? null;
 }
 
+/**
+ * 절 문자열 → 절 번호 목록.
+ *
+ *  · **DBT60 정본 `verse-index.json` 실측 규약 (371구절 중 복수 절 115건)**:
+ *      복수 절 키는 모두 `_` 연결이고, 연속 구간(`a-b`)은 절을 펼친 배열이 아니라 **끝점 표기** `start_end` 이다.
+ *      예) `james-1-2_4` = James 1:2-4 · `1cor-12-4_6` = 1 Corinthians 12:4-6 · `ps-103-11_13` = Psalms 103:11-13.
+ *      떨어져 있는 절도 `_` 로 잇는다(`john-1-1_14` = John 1:1,14 · `ps-139-1_3_23_24` = Psalms 139:1-3, 23-24).
+ *  · 그래서 `2:12-14` 를 [12, 14] 끝점만 담는 이 함수의 동작은 **의도된 정본 정합**이다.
+ *      연속 정수 배열 [12, 13, 14] 로 펼쳐 `1cor-2-12_13_14` 를 만들면 정본 규약과 어긋난다 — 펼치지 않는다.
+ *      `parseVerseRef('1 Corinthians 2:12-14').verseKey === '1cor-2-12_14'`.
+ */
 function parseVerses(raw: string): number[] {
   const out: number[] = [];
   for (const part of raw.split(/[-_,]/)) {
@@ -189,17 +204,43 @@ function findVerseMatch(text: string): VerseMatch | null {
   const chapter = Number(m[3]);
   const verses = parseVerses(m[4]);
   if (!Number.isInteger(chapter) || chapter < 1 || chapter > 150 || !verses.length) return null;
-  return { index: m.index, book, chapter, verses };
+  return { index: m.index, book, chapter, verses, verseRaw: m[4] };
 }
 
-/** 절 목록 → verseKey 조각 · verseRef 조각 */
-function buildRefs(book: BibleBook, chapter: number, verses: number[]): { verseKey: string; verseRef: string } {
+/**
+ * 절 목록 → verseKey 조각 · verseRef 조각.
+ *  · verseKey — `verses`(끝점 규약 배열)를 `_` 로 잇는다(정본 `start_end` 와 일치).
+ *  · verseRef — 입력 표기가 범위(`a-b`)면 그 범위를 그대로 표시한다(예 `2:12-14` → `1 Corinthians 2:12-14`).
+ *    단, 단일 숫자만 연속으로 나열된 경우(`12,13` · `12_13` · `19,20`)는 기존처럼 `12-13` 으로 접는다.
+ */
+function buildRefs(book: BibleBook, chapter: number, verses: number[], verseRaw = ''): { verseKey: string; verseRef: string } {
   const key = `${book.key}-${chapter}-${verses.join('_')}`;
+  const tokens = String(verseRaw || '').split(/[, _]+/).map((s) => s.trim()).filter(Boolean);
+  const groups: Array<{ a: number; b: number | null }> = [];
+  let parsedTokens = tokens.length > 0;
+  for (const t of tokens) {
+    const tm = /^(\d{1,3})(?:-(\d{1,3}))?$/.exec(t);
+    if (!tm) {
+      parsedTokens = false;
+      break;
+    }
+    groups.push({ a: Number(tm[1]), b: tm[2] !== undefined ? Number(tm[2]) : null });
+  }
   let tail: string;
-  const consecutive = verses.length >= 2 && verses.every((v, i) => i === 0 || v === verses[i - 1] + 1);
-  if (consecutive) tail = `${chapter}:${verses[0]}-${verses[verses.length - 1]}`;
-  else if (verses.length >= 2) tail = `${chapter}:${verses.join(',')}`;
-  else tail = `${chapter}:${verses[0]}`;
+  if (parsedTokens && groups.length) {
+    if (groups.every((g) => g.b === null)) {
+      const nums = groups.map((g) => g.a);
+      const consecutive = nums.length >= 2 && nums.every((v, i) => i === 0 || v === nums[i - 1] + 1);
+      tail = consecutive ? `${chapter}:${nums[0]}-${nums[nums.length - 1]}` : `${chapter}:${nums.join(',')}`;
+    } else {
+      tail = `${chapter}:${groups.map((g) => (g.b !== null ? `${g.a}-${g.b}` : `${g.a}`)).join(',')}`;
+    }
+  } else {
+    const consecutive = verses.length >= 2 && verses.every((v, i) => i === 0 || v === verses[i - 1] + 1);
+    if (consecutive) tail = `${chapter}:${verses[0]}-${verses[verses.length - 1]}`;
+    else if (verses.length >= 2) tail = `${chapter}:${verses.join(',')}`;
+    else tail = `${chapter}:${verses[0]}`;
+  }
   return { verseKey: key, verseRef: `${book.name} ${tail}` };
 }
 
@@ -239,7 +280,7 @@ export function parseDbt60Filename(name: string | null | undefined): Dbt60Filena
     const vm = findVerseMatch(candidate);
     if (vm && vm.index === 0) {
       const pack = rest.slice(0, i - 1).trim();
-      const refs = buildRefs(vm.book, vm.chapter, vm.verses);
+      const refs = buildRefs(vm.book, vm.chapter, vm.verses, vm.verseRaw);
       return { date, pack, verseKey: refs.verseKey, verseRef: refs.verseRef };
     }
   }
@@ -264,7 +305,7 @@ export function parseVerseRef(input: string | null | undefined): VerseRefParseRe
   const text = stripPathAndExt(raw) || raw;
   const vm = findVerseMatch(text);
   if (!vm) return { ...EMPTY_VERSE_REF };
-  const refs = buildRefs(vm.book, vm.chapter, vm.verses);
+  const refs = buildRefs(vm.book, vm.chapter, vm.verses, vm.verseRaw);
 
   // 3) `dbt60-…` 처럼은 아니지만 팩 토큰이 붙어 있으면(예: `… · tms60-26`) 함께 줍는다
   const packMatch = /\b([a-z]{2,10}\d{1,3}-\d{1,3})\b/i.exec(text);
