@@ -34,10 +34,11 @@ export interface MediaCacheRecord {
   lastUsedAt: number;
 }
 
-/** 캐시 키 — 트랙 출처 · id · updatedAt(있으면) · 종류 */
+/** 캐시 키 — 트랙 출처 · id · revision · updatedAt(있으면) · 종류 (P0-② revision 포함) */
 export function mediaCacheKey(track: Track, kind: MediaCacheKind): string {
   const updatedAt = (track as Track & { updatedAt?: number | string }).updatedAt ?? '';
-  return `${track.source}:${track.id}|${updatedAt}|${kind}`;
+  const revision = typeof track.revision === 'number' && Number.isFinite(track.revision) ? track.revision : 0;
+  return `${track.source}:${track.id}|r${revision}|${updatedAt}|${kind}`;
 }
 
 function isInlineOrBlobUrl(url: string): boolean {
@@ -512,6 +513,56 @@ export async function evictTrackMedia(trackId: string): Promise<void> {
     const all = await idbGetAll(db);
     const keys = all.filter((r) => r.trackId === trackId).map((r) => r.key);
     await idbDeleteMany(db, keys);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * P0-② · P1-⑥ — “로컬캐시 초기화” 전용: 메모리 맵 · 열린 IndexedDB 연결 · `dmp_media_cache_v1` DB 자체를 삭제한다.
+ *  · 열린 연결을 먼저 닫아 `deleteDatabase` 가 blocked 로 멈추지 않게 하고, 짧은 타임아웃 안전 가드로
+ *    blocked/오류가 나도 호출부가 무한 대기하지 않게 한다(실패는 조용히 삼킴 · 예외 없음).
+ */
+export async function clearMediaCache(timeoutMs = 600): Promise<void> {
+  try {
+    for (const key of Array.from(objectUrls.keys())) revokeObjectUrl(key);
+    lrcTexts.clear();
+    inflight.clear();
+    inflightLrc.clear();
+    const prev = dbPromise;
+    dbPromise = null;
+    if (prev) {
+      try {
+        const db = await prev;
+        try {
+          db?.close();
+        } catch {
+          /* ignore */
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    if (typeof indexedDB === 'undefined' || !indexedDB) return;
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const done = (): void => {
+        if (settled) return;
+        settled = true;
+        if (timer !== undefined) clearTimeout(timer);
+        resolve();
+      };
+      timer = setTimeout(done, timeoutMs);
+      try {
+        const req = indexedDB.deleteDatabase(MEDIA_CACHE_DB);
+        req.onsuccess = done;
+        req.onerror = done;
+        req.onblocked = done;
+      } catch {
+        done();
+      }
+    });
   } catch {
     /* ignore */
   }
