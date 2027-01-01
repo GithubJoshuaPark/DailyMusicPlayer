@@ -6,6 +6,7 @@
  *          로컬 샘플 대신 마지막으로 본 공개 플레이리스트를 복원한다.
  *  · 프라이버시: 비공개(private) 곡은 저장하지 않는다(공용 기기 로그아웃 후 잔류 방지) — 복원 시에도 다시 거른다.
  *  · 안전: 파싱 실패 · 손상된 항목 · 용량 초과(QuotaExceededError)는 모두 조용히 무시(앱 중단 금지 · 콘솔 에러 0).
+ *  · P1-⑧(a): 스키마 버전 가드 — `v !== TRACKS_META_SNAPSHOT_VERSION`(미래/구버전/비정수) 스냅샷은 `null` 로 차단한다.
  *  · 캐시: 오프라인 복원 직전 IndexedDB `dmp_media_cache_v1` 에 이미 받아 둔 오디오/자켓/가사 blob 을
  *          메모리 Object URL 맵으로 올려(네트워크 요청 0회) 캐시된 곡을 그대로 재생할 수 있게 한다.
  */
@@ -131,21 +132,24 @@ function sanitize(raw: unknown): Track | null {
 
 /**
  * 스냅샷 복원 — 없음 · 파싱 실패 · 손상 항목은 조용히 제외한다(공개 곡만 · 중복 id 제거).
- * 예외를 밖으로 내보내지 않으므로 실패하면 빈 배열을 돌려준다.
+ *  · P1-⑧(a) 스키마 버전 가드: `parsed.v` 가 현재 `TRACKS_META_SNAPSHOT_VERSION` 과 정확히 일치(정수)할 때만 복원한다.
+ *    미래 버전 · 미지원 구버전(버전 없는 레거시 배열 포함) · 비정수 `v` 는 `null` 로 차단해
+ *    깨진/구버전 스냅샷으로 인한 목록 드리프트를 막는다(기존 유효 스냅샷 복원은 그대로).
+ *  · 예외를 밖으로 내보내지 않는다(파싱 실패 → 빈 배열, 버전 불일치 → null).
  */
-export function loadTracksMetaSnapshot(): Track[] {
+export function loadTracksMetaSnapshot(): Track[] | null {
   try {
     if (typeof localStorage === 'undefined') return [];
     const raw = localStorage.getItem(TRACKS_META_SNAPSHOT_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
-    let list: unknown[] = [];
-    if (Array.isArray(parsed)) {
-      list = parsed;
-    } else if (parsed && typeof parsed === 'object') {
-      const maybe = (parsed as { tracks?: unknown }).tracks;
-      if (Array.isArray(maybe)) list = maybe;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const version = (parsed as { v?: unknown }).v;
+    if (typeof version !== 'number' || !Number.isInteger(version) || version !== TRACKS_META_SNAPSHOT_VERSION) {
+      return null;
     }
+    const maybe = (parsed as { tracks?: unknown }).tracks;
+    const list: unknown[] = Array.isArray(maybe) ? maybe : [];
     const out: Track[] = [];
     const seen = new Set<string>();
     for (const item of list) {
