@@ -5,7 +5,7 @@
  *  · 프리필 5필드: 제목(필수 1~120자) · 아티스트/출처(≤80자) · 성구 참조(DBT60 verse-index 자동완성 + 부드러운 오타 경고) ·
  *    팩(정본 4팩 빠른 칩) · 메모(≤2,000자).
  *  · 관리자가 타인 곡을 수정하면 `ADMIN` 배지와 안내 문구를 보여 준다.
- *  · 저장: `updateTrackMeta(track, { title, artist, verseRef, pack, memo })` → HQ 서버가 권한 검증 · `verseKey` 재파생 ·
+ *  · 저장: `updateTrackMeta(track, { title, artist, verseRef, pack, memo, verseKey })` → HQ 서버가 권한 검증 · `verseKey` 재파생 ·
  *    `revision` 원자 증가 후 `{ revision, title, artist, verseRef, verseKey, pack, memo }` 반환 → `onSaved`.
  *  · 저장 중에는 입력·버튼 비활성화. 성공 토스트 / 실패 오류 토스트 (실패 시 목록·스냅샷 기존 값 유지).
  */
@@ -129,7 +129,10 @@ export function EditTrackSheet({ open, onClose, t, lang, track, adminMode, onSav
 
   const handleSubmit = async (): Promise<void> => {
     if (busy || !track || !track.docId) return;
-    const patch = { title, artist, verseRef, pack, memo };
+    /* P1-③ — 자동완성으로 고른 표준 키(selectedVerseKey)를 업로드와 동일하게 편집 payload 에도 포함한다.
+       verseRef 를 직접 수정하면 onChange 가 selectedVerseKey 를 null 로 해제하므로 undefined 가 되어
+       서버가 verseRef 로 재파생한다(기존 클리어 로직 유지). */
+    const patch = { title, artist, verseRef, pack, memo, verseKey: selectedVerseKey ?? undefined };
     const invalid = validateTrackMetaPatch(patch);
     if (invalid) {
       setErrorKey(invalid);
