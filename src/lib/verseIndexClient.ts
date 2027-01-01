@@ -4,6 +4,7 @@
  *  · URL: https://dailybibletouch60.web.app/data/verse-index.json
  *  · 용도: 업로드 시트의 성구 참조 자동완성 · 팩 빠른 선택 · 부드러운 오타 경고(차단 없음).
  *  · 캐시: localStorage `dmp_verse_index_v1` — 응답 `version` 이 캐시와 같으면 캐시 유지, 다르면 갱신.
+ *  · P1-⑨: 버전이 다를 때 축소(totalVerses · packs 감소)는 `console.warn` 후 정상 반영, 빈/손상(`totalVerses === 0`)은 기존 유효 캐시 유지.
  *  · 404 · 네트워크 실패 · 오프라인 · 타임아웃(5초) · 잘못된 JSON → 기존 캐시(있으면) 또는 `null` 로 **조용히 폴백**.
  *    인덱스가 없어도 업로드 폼은 기존 자유 입력 · `verseRefParser` 자동 프리필 그대로 동작하며 절대 막히지 않는다.
  *  · 이 파일은 예외를 던지지 않는다(모든 실패는 null/빈 배열).
@@ -155,11 +156,35 @@ export function loadVerseIndex(options: { force?: boolean } = {}): Promise<Verse
           signal: controller ? controller.signal : undefined,
         });
         if (!res.ok) throw new Error(`verse-index ${res.status}`);
-        const fresh = normalizeVerseIndex(await res.json());
+        const payload: unknown = await res.json();
+        const fresh = normalizeVerseIndex(payload);
         if (!fresh) throw new Error('verse-index invalid');
         if (cached && cached.version === fresh.version) {
           memoryIndex = cached;
           return cached;
+        }
+        // P1-⑨ — 버전이 바뀐 원격 응답 안전 가드: 기존 캐시가 있을 때
+        //  ① 명백히 손상된 빈 인덱스(totalVerses === 0 · 원격 선언값 ≤ 0)면 기존 유효 캐시를 유지한다.
+        //  ② 구절 수 또는 packs 수가 기존 캐시보다 감소하면 경고 로그를 남기고, 정상 업데이트는 그대로 반영한다.
+        if (cached) {
+          const rawTotal =
+            payload && typeof payload === 'object'
+              ? Number((payload as Record<string, unknown>).totalVerses)
+              : NaN;
+          const declaredEmpty = Number.isFinite(rawTotal) && rawTotal <= 0;
+          if (fresh.totalVerses === 0 || declaredEmpty) {
+            console.warn(
+              `[verseIndexClient] 빈/손상 verse-index 응답(version ${cached.version} → ${fresh.version}, totalVerses 0) — 기존 캐시 유지`
+            );
+            memoryIndex = cached;
+            return cached;
+          }
+          if (fresh.totalVerses < cached.totalVerses || fresh.packs.length < cached.packs.length) {
+            console.warn(
+              `[verseIndexClient] verse-index 축소 감지(version ${cached.version} → ${fresh.version}): ` +
+                `totalVerses ${cached.totalVerses} → ${fresh.totalVerses}, packs ${cached.packs.length} → ${fresh.packs.length}`
+            );
+          }
         }
         writeCachedVerseIndex(fresh);
         memoryIndex = fresh;
