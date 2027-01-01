@@ -24,7 +24,7 @@ import { useLyrics } from './hooks/useLyrics';
 import { useMusicPlayer } from './hooks/useMusicPlayer';
 import { fetchTracksFromFirestore } from './lib/firebase';
 import { analyzeJacketUrl } from './lib/jacketTheme';
-import { mediaCacheKey, peekCachedMediaUrl } from './lib/mediaCache';
+import { clearMediaCache, mediaCacheKey, peekCachedMediaUrl } from './lib/mediaCache';
 import { hydrateSnapshotMedia, loadTracksMetaSnapshot, saveTracksMetaSnapshot } from './lib/trackSnapshot';
 import { findActiveLineIndex } from './lib/lrc';
 import { SAMPLE_TRACKS } from './lib/samples';
@@ -295,8 +295,10 @@ export default function App() {
     if (!autoMatchJacketTheme) return undefined;
     if (!tr.jacketSrc) return undefined;
     const cache = jacketThemeCacheRef.current;
-    if (cache.has(tr.jacketSrc)) {
-      const cached = cache.get(tr.jacketSrc);
+    /* P0-② — 자켓 테마 캐시 키: jacketSrc 단독이 아니라 revision · updatedAt 포함 키 */
+    const jacketThemeKey = `${mediaCacheKey(tr, 'jacket')}|${tr.jacketSrc}`;
+    if (cache.has(jacketThemeKey)) {
+      const cached = cache.get(jacketThemeKey);
       if (typeof cached === 'boolean') {
         currentAutoIsDarkRef.current = cached;
         applyDynamicTheme(cached);
@@ -306,7 +308,7 @@ export default function App() {
     let alive = true;
     void analyzeJacketUrl(tr.jacketSrc).then((res) => {
       const value = res ? res.isDark : null;
-      cache.set(tr.jacketSrc, value);
+      cache.set(jacketThemeKey, value);
       if (!alive || !res) return;
       currentAutoIsDarkRef.current = res.isDark;
       applyDynamicTheme(res.isDark);
@@ -561,7 +563,14 @@ export default function App() {
         /* ignore */
       }
       try {
+        await clearMediaCache();
+      } catch {
+        /* ignore */
+      }
+      try {
         localStorage.removeItem('dmp_i18n_v1');
+        localStorage.removeItem('dmp_tracks_meta_v1');
+        localStorage.removeItem('dmp_verse_index_v1');
       } catch {
         /* ignore */
       }

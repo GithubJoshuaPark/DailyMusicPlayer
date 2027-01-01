@@ -30,16 +30,17 @@ export function useLyrics(track: Track | null): ParsedLrc {
       setLrc(EMPTY);
       return undefined;
     }
-    const cached = lrcCache.get(track.lrcUrl);
+    /* P0-② — 메모리 캐시 키도 URL 단독이 아니라 revision 포함 mediaCacheKey 기반(IndexedDB 키와 정합) */
+    const key = mediaCacheKey(track, 'lrc');
+    const cached = lrcCache.get(key);
     if (cached) {
       setLrc(cached);
       return undefined;
     }
-    const url = track.lrcUrl;
-    const memText = peekCachedLrcText(mediaCacheKey(track, 'lrc'));
+    const memText = peekCachedLrcText(key);
     if (memText) {
       const parsed = parseLrc(memText);
-      lrcCache.set(url, parsed);
+      lrcCache.set(key, parsed);
       setLrc(parsed);
       return undefined;
     }
@@ -47,7 +48,7 @@ export function useLyrics(track: Track | null): ParsedLrc {
       .then((text) => {
         if (text == null) return null;
         const parsed = parseLrc(text);
-        lrcCache.set(url, parsed);
+        lrcCache.set(key, parsed);
         return parsed;
       })
       .then((parsed) => {
