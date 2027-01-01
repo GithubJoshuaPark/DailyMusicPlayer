@@ -426,6 +426,21 @@ function readMediaDuration(file: File, mediaType: MediaType): Promise<number | u
 }
 
 /**
+ * 부분 업로드 정리 (P0-①) — 미디어 PUT 성공 뒤 자켓 · 가사 PUT 이나 `setDoc` 이 실패하면
+ * 이미 Storage 에 올라간 파일(최대 ~7MB/건)이 고아로 남지 않도록 지운다.
+ * HQ `deleteTrackMedia`(`handleDeleteTrackMedia`)는 `tracks/{trackId}` 문서가 아직 없어도
+ * 서버가 본인 접두사 `music/{uid}/{trackId}/` 만 지우므로(문서가 있으면 authorUid 본인 확인) 부분 업로드에도 그대로 쓸 수 있다.
+ * 정리 실패는 조용히 삼켜 원래 업로드 오류(i18nKey · code)를 덮지 않는다.
+ */
+async function cleanupPartialUpload(trackId: string): Promise<void> {
+  try {
+    await callFn('deleteTrackMedia', { trackId }, 15000);
+  } catch {
+    /* ignore — 정리 실패가 원래 오류 원인/토스트를 덮지 않는다 */
+  }
+}
+
+/**
  * 업로드 전체 흐름 — createTrackUploadUrl → PUT → (자켓 · 가사 .lrc/.txt) → tracks/{trackId} setDoc.
  * 성공하면 목록에 바로 넣을 수 있는 Track(createdAt = 현재 시각) 을 돌려준다.
  */
@@ -463,6 +478,8 @@ export async function uploadTrack(input: UploadTrackInput): Promise<UploadTrackR
       paths.jacket = up.path;
     } catch (e) {
       progress('jacket', 'failed');
+      /* 부분 업로드 정리 — 이미 올라간 미디어(+자켓 일부) 고아 제거 */
+      await cleanupPartialUpload(trackId);
       throw new TrackError(uploadErrorKey(e));
     }
     progress('jacket', 'done');
@@ -480,6 +497,8 @@ export async function uploadTrack(input: UploadTrackInput): Promise<UploadTrackR
       paths.lrc = up.path;
     } catch (e) {
       progress('lrc', 'failed');
+      /* 부분 업로드 정리 — 이미 올라간 미디어 · 자켓 고아 제거 */
+      await cleanupPartialUpload(trackId);
       throw new TrackError(uploadErrorKey(e));
     }
     progress('lrc', 'done');
@@ -535,11 +554,7 @@ export async function uploadTrack(input: UploadTrackInput): Promise<UploadTrackR
   } catch (e) {
     progress('doc', 'failed');
     /* 문서 생성 실패 — 올린 파일은 정리 시도(고아 0건) */
-    try {
-      await callFn('deleteTrackMedia', { trackId }, 15000);
-    } catch {
-      /* ignore */
-    }
+    await cleanupPartialUpload(trackId);
     throw new TrackError(uploadErrorKey(e));
   }
   progress('doc', 'done');
