@@ -24,7 +24,7 @@ import { useLyrics } from './hooks/useLyrics';
 import { useMusicPlayer } from './hooks/useMusicPlayer';
 import { fetchTracksFromFirestore } from './lib/firebase';
 import { analyzeJacketUrl } from './lib/jacketTheme';
-import { clearMediaCache, mediaCacheKey, peekCachedMediaUrl } from './lib/mediaCache';
+import { clearMediaCache, evictTrackMedia, mediaCacheKey, peekCachedMediaUrl } from './lib/mediaCache';
 import { hydrateSnapshotMedia, loadTracksMetaSnapshot, saveTracksMetaSnapshot } from './lib/trackSnapshot';
 import { findActiveLineIndex } from './lib/lrc';
 import { SAMPLE_TRACKS } from './lib/samples';
@@ -188,7 +188,7 @@ export default function App() {
           lastRefreshOkAtRef.current = Date.now();
         } else if (!initialLoadDoneRef.current || remoteCountRef.current === 0) {
           // 실패/오프라인/타임아웃 → 스냅샷 복원 (이미 온라인 목록을 표시 중이면 조용히 기존 목록 유지)
-          const snap = res.status !== 'empty' || offline ? loadTracksMetaSnapshot() : [];
+          const snap = (res.status !== 'empty' || offline ? loadTracksMetaSnapshot() : []) ?? [];
           if (snap.length) {
             // 캐시된 오디오/자켓/가사 blob 을 메모리 맵으로 올린 뒤 트랙을 노출한다(네트워크 요청 0회)
             await hydrateSnapshotMedia(snap);
@@ -480,6 +480,17 @@ export default function App() {
     setRemoteTracks(nextRemote);
     setOfflineTracks(nextOffline);
     saveTracksMetaSnapshot(nextRemote.length ? nextRemote : nextOffline);
+    // P1-⑤ — revision · updatedAt 이 올라가면 mediaCacheKey 가 새 키로 바뀌므로, 이전 키의 오디오 · 자켓 · 가사 캐시가
+    //        고아로 남지 않게 트랙 미디어 캐시를 정리한다(void · 실패 무예외). 지금은 아직 새 키 항목이 없어 구 키만 지워지고,
+    //        새 메타의 미디어는 다음 재생/프리페치 때 새 키로 다시 캐시된다.
+    void evictTrackMedia(track.id);
+    //        함께 지워진 blob Object URL 을 가리키던 해석본(자켓 override)도 비워 끊긴 이미지 참조를 막는다.
+    setMediaResolved((prev) => {
+      if (!(track.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[track.id];
+      return next;
+    });
     setEditTrack(null);
   }, []);
 
@@ -539,7 +550,15 @@ export default function App() {
     async (track: Track, memo: string): Promise<boolean> => {
       try {
         const saved = await updateTrackMemo(track, memo);
-        setRemoteTracks((prev) => prev.map((p) => (p.docId === track.docId ? { ...p, memo: saved || undefined } : p)));
+        const applyMemo = (p: Track): Track =>
+          p.docId === track.docId ? { ...p, memo: saved || undefined } : p;
+        // P1-⑧(b) — 온라인 목록만이 아니라 오프라인 저장본 · 메타 스냅샷도 함께 갱신한다.
+        //            비행기 모드/스냅샷 복원 상태에서도 방금 저장한 메모가 유실되지 않게 한다.
+        const nextRemote = remoteTracksRef.current.map(applyMemo);
+        const nextOffline = offlineTracksRef.current.map(applyMemo);
+        setRemoteTracks(nextRemote);
+        setOfflineTracks(nextOffline);
+        saveTracksMetaSnapshot(nextRemote.length ? nextRemote : nextOffline);
         showToast(t('trackMemoSavedToast'), 'success');
         return true;
       } catch (e) {
