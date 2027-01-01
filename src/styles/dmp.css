@@ -2867,8 +2867,8 @@ html[data-handwriting='1'] *:not(img):not(video):not(svg):not(path):not(rect):no
   --jb-accent-bright: #8a4b08;
   --jb-on-gold: #23180a;
   --jb-panel-bg: rgba(255, 250, 244, 0.14);
+  --jb-panel-top-bg: rgba(255, 250, 244, 0.04);
   --jb-panel-border: rgba(255, 255, 255, 0.72);
-  --jb-panel-shadow: 0 12px 30px rgba(40, 30, 20, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.75);
   --jb-glass-btn: rgba(255, 255, 255, 0.24);
   --jb-glass-btn-border: rgba(255, 255, 255, 0.78);
   --jb-glass-btn-shadow: 0 4px 14px rgba(40, 30, 20, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.7);
@@ -2876,7 +2876,7 @@ html[data-handwriting='1'] *:not(img):not(video):not(svg):not(path):not(rect):no
   --jb-glass-on-border: rgba(156, 86, 10, 0.58);
   --jb-line: rgba(36, 28, 20, 0.16);
   --jb-seek-rest: rgba(36, 28, 20, 0.2);
-  --jb-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+  --jb-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45), 0 1px 6px rgba(255, 255, 255, 0.5);
   --jb-chip-bg: rgba(156, 86, 10, 0.1);
   --jb-chip-border: rgba(156, 86, 10, 0.32);
   --jb-badge-bg: #8a4b08;
@@ -2901,8 +2901,8 @@ html[data-theme='dark'] .player.has-jacket-bg {
   --jb-accent: #ffd98c;
   --jb-accent-bright: #ffe1a3;
   --jb-panel-bg: rgba(28, 32, 54, 0.12);
+  --jb-panel-top-bg: rgba(28, 32, 54, 0.04);
   --jb-panel-border: rgba(255, 255, 255, 0.24);
-  --jb-panel-shadow: 0 14px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
   --jb-glass-btn: rgba(28, 32, 54, 0.22);
   --jb-glass-btn-border: rgba(255, 255, 255, 0.22);
   --jb-glass-btn-shadow: 0 4px 14px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -2910,7 +2910,7 @@ html[data-theme='dark'] .player.has-jacket-bg {
   --jb-glass-on-border: rgba(255, 217, 140, 0.72);
   --jb-line: rgba(255, 255, 255, 0.22);
   --jb-seek-rest: rgba(255, 255, 255, 0.3);
-  --jb-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.42);
+  --jb-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 6px rgba(0, 0, 0, 0.4);
   --jb-chip-bg: rgba(255, 217, 140, 0.14);
   --jb-chip-border: rgba(255, 217, 140, 0.42);
   --jb-badge-bg: #ffd98c;
@@ -2988,7 +2988,11 @@ html[data-theme='dark'] .player.has-jacket-bg {
 }
 
 /* 트랙 그룹 — 자켓 위 반투명 프로스트 유리판
- * 폴백(자켓 없음·영상 모드)에서는 display: contents 로 기존 카드 flex 배치 그대로. */
+ * 폴백(자켓 없음·영상 모드)에서는 display: contents 로 기존 카드 flex 배치 그대로.
+ * PR #32 — 상하 분리 투명도: 상단(제목·아티스트·진행바)은 알파 0.04 · 블러 없음으로 자켓을
+ * 거의 그대로 보여 주고, 하단 컨트롤 버튼 부근(아래 약 40%)만 기존 유리판(0.14/0.12 ·
+ * blur(6px) saturate(125%) · 1px 테두리)을 유지한다. 두 층 모두 ::before(색조 그라데이션)·
+ * ::after(프로스트 + 테두리 · mask-image 세로 페이드) 가 맡아 DOM 변경 없이 이음새 없이 번진다. */
 .player-track-group {
   display: contents;
 }
@@ -2998,11 +3002,42 @@ html[data-theme='dark'] .player.has-jacket-bg {
   gap: 7px;
   padding: 11px 12px 9px;
   border-radius: 22px;
-  background: var(--jb-panel-bg);
+  background: none;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* ① 색조 층 — 상단 0.04 → 하단 0.14(라이트) / 0.12(다크) 로 부드럽게 번지는 그라데이션 */
+.player-glass-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    var(--jb-panel-top-bg) 0%,
+    var(--jb-panel-top-bg) 28%,
+    var(--jb-panel-bg) 60%,
+    var(--jb-panel-bg) 100%
+  );
+}
+/* ② 프로스트 유리 층 — 하단 컨트롤 부근(아래 약 40%)만 blur(6px) saturate(125%) + 1px 유리 테두리.
+ *    mask-image 세로 페이드로 상단 경계가 딱 잘리지 않고 번진다. */
+.player-glass-panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
   border: 1px solid var(--jb-panel-border);
-  box-shadow: var(--jb-panel-shadow);
   -webkit-backdrop-filter: blur(6px) saturate(125%);
   backdrop-filter: blur(6px) saturate(125%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, transparent 30%, #000 60%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, transparent 30%, #000 60%, #000 100%);
 }
 
 /* 트랙 메타 */
