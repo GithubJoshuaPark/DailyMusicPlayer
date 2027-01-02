@@ -793,6 +793,13 @@ html[data-theme='dark'] .orb-c {
   touch-action: pan-y;
   padding: 10px 8px 6px 12px;
 }
+/* PR #44 — iOS Safari 둥근 모서리(26px) 클리핑: 내부 스크롤/마스크 레이어가 각진 모서리 밖으로
+ * 비치는 현상을 isolation + clip-path inset(0 round 26px) 로 완전히 막는다. */
+.lyrics.glass {
+  isolation: isolate;
+  -webkit-clip-path: inset(0 round 26px);
+  clip-path: inset(0 round 26px);
+}
 .lyrics-head {
   display: flex;
   align-items: baseline;
@@ -2889,6 +2896,14 @@ html[data-handwriting='1'] *:not(img):not(video):not(svg):not(path):not(rect):no
   position: relative;
   isolation: isolate;
   overflow: hidden;
+  /* PR #44 — 기본 .player 패딩(12px 14px 10px)이 유리판 밖으로 자켓 배경(풀밭/바닥) 띠를
+   * 삐져나오게 하던 문제 제거: 패딩 0 으로 .player-glass-panel 을 카드 좌우·하단까지 풀블리드 밀착.
+   * clip-path inset(0 round 26px) 로 player-bg-breathe(scale) 애니메이션·서브픽셀 중에도
+   * 네 모서리 틈을 0px 로 고정한다(iOS Safari 둥근 모서리 클리핑). */
+  padding: 0;
+  -webkit-clip-path: inset(0 round 26px);
+  clip-path: inset(0 round 26px);
+  transform: translateZ(0);
   background: transparent;
   border-color: rgba(255, 255, 255, 0.55);
   box-shadow: 0 22px 46px rgba(10, 12, 26, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.28);
@@ -2925,10 +2940,12 @@ html[data-theme='dark'] .player.has-jacket-bg {
 /* 풀블리드 배경 레이어 — 카드 전체를 덮는 자켓 이미지 (검정 스크림 없음) */
 .player-bg-img {
   position: absolute;
-  inset: 0;
+  /* PR #44 — 서브픽셀 1px 흰 틈 차단: 테두리 밖까지 1px 확장 (전역 img max-width:100% 클램프 해제) */
+  inset: -1px;
   z-index: 0;
-  width: 100%;
-  height: 100%;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  max-width: none;
   object-fit: cover;
   object-position: center;
   border-radius: inherit;
@@ -3001,7 +3018,8 @@ html[data-theme='dark'] .player.has-jacket-bg {
   flex-direction: column;
   gap: 7px;
   padding: 11px 12px 9px;
-  border-radius: 22px;
+  /* PR #44 — 카드 좌우·하단 풀블리드 밀착: 상단은 자연 페이드(0), 하단 모서리는 카드 라운드 26px 와 일치 */
+  border-radius: 0 0 26px 26px;
   background: none;
   border: 0;
   box-shadow: none;
