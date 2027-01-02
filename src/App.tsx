@@ -30,6 +30,13 @@ import { findActiveLineIndex } from './lib/lrc';
 import { SAMPLE_TRACKS } from './lib/samples';
 import { APP_VERSION } from './lib/appInfo';
 import {
+  isShareableTrack,
+  matchesDeepLinkTrack,
+  readTrackDeepLinkId,
+  resolveShareUrl,
+  shareContent,
+} from './lib/shareTrack';
+import {
   TrackError,
   adminDeleteErrorKey,
   adminVisibilityErrorKey,
@@ -116,6 +123,9 @@ export default function App() {
   /** PR #20 — 삭제 확인 모달이 관리자 타인 곡 삭제 모드인지 (isAdmin && 작성자 본인 아님) */
   const confirmAdmin = !!confirmTrack && isAdmin && confirmTrack.authorUid !== auth.user?.uid;
   const [busyDocId, setBusyDocId] = useState<string | null>(null);
+  /** 공유 딥링크 `?track=` — 최초 트랙 목록 로드 완료 뒤 1회만 적용한다 */
+  const deepLinkTrackIdRef = useRef<string | null>(typeof window !== 'undefined' ? readTrackDeepLinkId(window.location.search) : null);
+  const deepLinkAppliedRef = useRef(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -258,6 +268,18 @@ export default function App() {
   const lyrics = useLyrics(player.track);
   const currentTrack = tracks[player.index] ?? null;
   const memos = useMemos(currentTrack?.id ?? null);
+
+  // 공유 딥링크 `?track={id}` — 초기 트랙 목록 로드가 끝난 뒤 해당 곡을 자동 선택한다(재생은 하지 않음).
+  //  못 찾으면 기존 기본 동작(첫 곡)을 그대로 유지한다. docId · id · `fs-{docId}` 어느 형식도 매칭.
+  useEffect(() => {
+    if (deepLinkAppliedRef.current) return;
+    if (!initialLoadDone) return;
+    const deepLinkId = deepLinkTrackIdRef.current;
+    if (!deepLinkId) return;
+    deepLinkAppliedRef.current = true;
+    const idx = tracks.findIndex((tr) => matchesDeepLinkTrack(tr, deepLinkId));
+    if (idx >= 0) player.selectTrack(idx, false);
+  }, [initialLoadDone, tracks, player]);
   const activeLyricIndex = useMemo(
     () => (lyrics.plain ? -1 : findActiveLineIndex(lyrics.lines, player.currentTime)),
     [lyrics.plain, lyrics.lines, player.currentTime]
@@ -598,6 +620,21 @@ export default function App() {
     void run();
   }, [showToast, t]);
 
+  /** 공유하기 — 공개 Firestore 곡이면 곡별 OG 엔드포인트, 아니면 앱 기본 주소를 공유(미지원 시 클립보드 복사) */
+  const handleShare = useCallback(async () => {
+    const track = currentTrack;
+    const shareable = isShareableTrack(track);
+    const url = resolveShareUrl(track, lang);
+    const title = shareable && track ? `${track.title} — Daily Music Player` : 'Daily Music Player';
+    const text =
+      shareable && track
+        ? t('shareTrackText', { title: track.title, artist: track.artist || 'Daily Music Player' })
+        : t('shareAppText');
+    const outcome = await shareContent({ title, text, url });
+    if (outcome === 'copied') showToast(t('shareCopiedToast'));
+    else if (outcome === 'failed') showToast(t('shareErrorToast'), 'error');
+  }, [currentTrack, lang, showToast, t]);
+
   const openAuthFromMore = useCallback(() => {
     setMoreOpen(false);
     setAuthOpen(true);
@@ -776,6 +813,8 @@ export default function App() {
         onOpenAuth={openAuthFromMore}
         trackSource={trackSource}
         appVersion={APP_VERSION}
+        canShareTrack={isShareableTrack(currentTrack)}
+        onShare={() => void handleShare()}
         onClearCache={handleClearCache}
       />
 

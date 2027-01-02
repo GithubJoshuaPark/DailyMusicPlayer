@@ -5,7 +5,9 @@
 - 라이브: https://githubjoshuapark.github.io/DailyMusicPlayer/
 - 저장소: `GithubJoshuaPark/DailyMusicPlayer` (`main` 배포 · `dev` 작업 브랜치 → `dev → main` PR)
 
-## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11 · PR #12 · PR #13 · PR #14 · PR #15 · PR #16 · PR #17 · PR #19 · PR #20 · PR #21 · PR #23 · PR #24 · PR #26)
+## 기능 (Step 1-B · Step 2 · PR #2 · PR #3 · PR #4 · PR #5 · PR #7 · PR #8 · PR #9 · PR #10 · PR #11 · PR #12 · PR #13 · PR #14 · PR #15 · PR #16 · PR #17 · PR #19 · PR #20 · PR #21 · PR #23 · PR #24 · PR #26 · 공유하기)
+
+- 🔗 **공유하기 · OG 배너 · 딥링크** — 더보기 시트 `앱` 섹션의 **`공유하기`** 버튼(`more-share-btn`)으로 공개 곡은 곡별 동적 OG 카드(`https://asia-northeast3-joshua-24f46.cloudfunctions.net/dmpShareOg?track={docId}&lang={lang}`)를, 샘플·비공개 곡은 앱 기본 주소를 공유합니다. `navigator.share` 미지원 브라우저는 클립보드 복사 폴백 + `공유 링크를 복사했어요` 토스트. 공유 링크로 들어오면 `?track=` 딥링크가 해당 곡을 자동 선택하고, 기본 OG 이미지는 `public/og-image.png`(1200×630)입니다 · i18n v16(306키)
 
 - ⚡ **양방향 프리페치 · IndexedDB 백그라운드 저장(PR #26)** — 첫 곡이 선택되면 다음 곡(`+1`)뿐 아니라 **이전 곡(`-1`, 첫 곡에서는 마지막 곡으로 wrap)** 의 오디오 · 자켓 · 가사(`lrc`)까지 조용히 미리 받아 둡니다(2곡 큐에서는 같은 곡이라 1회만 · 트랙을 넘길 때마다 새 양옆 곡을 이어서 선로딩). 또한 미디어·가사 fetch 성공 직후에는 메모리 캐시에 즉시 저장하고 반환하며, IndexedDB 저장(`idbPut`)과 150MB LRU 상한 정리(`enforceCap`)는 **백그라운드(fire-and-forget)** 로 실행해 가사 표시와 재생이 저장을 기다리지 않습니다(저장 실패는 조용히 무시 · 기존 오프라인 캐시 동작 100% 유지).
 

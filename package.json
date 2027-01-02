@@ -9,6 +9,7 @@
     "build": "npm run typecheck && vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test:verse": "node scripts/test_verseRefParser.mjs",
+    "test:share": "node scripts/test_shareTrack.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
