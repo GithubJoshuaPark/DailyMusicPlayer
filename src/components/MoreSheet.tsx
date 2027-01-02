@@ -28,11 +28,15 @@ interface MoreSheetProps {
   onOpenAuth: () => void;
   trackSource: 'sample' | 'firestore' | 'offline';
   appVersion: string;
+  /** 공유하기 — 현재 곡이 공개 Firestore 곡이면 '현재 곡 공유하기', 아니면 '앱 공유하기' */
+  canShareTrack: boolean;
+  onShare: () => void;
   onClearCache: () => void;
 }
 
 export function MoreSheet(props: MoreSheetProps) {
-  const { open, onClose, t, lang, langs, onLang, isDark, onToggleTheme, autoMatchJacketTheme, onToggleAutoJacketTheme, fontSizeLabel, fontSizeDelta, onCycleFontSize, currentFont, onOpenFontPicker, user, onOpenAuth, trackSource, appVersion, onClearCache } = props;
+  const { open, onClose, t, lang, langs, onLang, isDark, onToggleTheme, autoMatchJacketTheme, onToggleAutoJacketTheme, fontSizeLabel, fontSizeDelta, onCycleFontSize, currentFont, onOpenFontPicker, user, onOpenAuth, trackSource, appVersion, canShareTrack, onShare, onClearCache } = props;
+  const shareLabel = canShareTrack ? t('menuShareTrack') : t('menuShareApp');
 
   return (
     <BottomSheet open={open} onClose={onClose} testId="more-sheet">
@@ -128,6 +132,13 @@ export function MoreSheet(props: MoreSheetProps) {
           </div>
           <div className="menu-row">
             <span className="menu-label">{t('appVersionLabel', { v: appVersion })}</span>
+          </div>
+          <div className="menu-row">
+            <span className="menu-label">{shareLabel}</span>
+            <button type="button" className="menu-value-btn" data-testid="more-share-btn" onClick={onShare}>
+              <span>{t('shareBtn')}</span>
+              <span aria-hidden="true">›</span>
+            </button>
           </div>
           <div className="menu-row">
             <button type="button" className="menu-danger-btn" data-testid="more-clear-cache" onClick={onClearCache}>

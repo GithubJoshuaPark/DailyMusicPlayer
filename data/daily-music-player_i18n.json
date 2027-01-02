@@ -1,7 +1,7 @@
 {
   "projectId": "daily-music-player",
-  "version": 15,
-  "updatedAt": "2027-01-02T11:27:00+09:00",
+  "version": 16,
+  "updatedAt": "2027-01-02T13:00:59+09:00",
   "defaultLang": "ko",
   "langs": [
     "ko",
@@ -308,7 +308,14 @@
       "lyricsNone": "이 노래에는 가사가 없어요.",
       "lyricsCopy": "복사",
       "lyricsCopied": "가사를 복사했어요",
-      "lyricsCopyError": "복사하지 못했어요"
+      "lyricsCopyError": "복사하지 못했어요",
+      "menuShareTrack": "현재 곡 공유하기",
+      "menuShareApp": "앱 공유하기",
+      "shareBtn": "공유하기",
+      "shareCopiedToast": "공유 링크를 복사했어요",
+      "shareAppText": "자켓 이미지와 실시간 싱크 가사로 듣는 데일리 뮤직 플레이어. 오늘의 한 곡을 가사 따라 바로 재생해요.",
+      "shareTrackText": "{title} — {artist} · Daily Music Player에서 가사 따라 함께 들어요.",
+      "shareErrorToast": "공유 링크를 복사하지 못했어요"
     },
     "en": {
       "appName": "Daily Music Player",
@@ -609,7 +616,14 @@
       "lyricsNone": "No lyrics for this song.",
       "lyricsCopy": "Copy",
       "lyricsCopied": "Lyrics copied",
-      "lyricsCopyError": "Couldn't copy"
+      "lyricsCopyError": "Couldn't copy",
+      "menuShareTrack": "Share this track",
+      "menuShareApp": "Share app",
+      "shareBtn": "Share",
+      "shareCopiedToast": "Share link copied",
+      "shareAppText": "A daily music player with cover art and real-time synced lyrics. Play today's song right along with the lyrics.",
+      "shareTrackText": "{title} — {artist} · Listen along with synced lyrics on Daily Music Player.",
+      "shareErrorToast": "Couldn't copy the share link"
     },
     "ja": {
       "appName": "Daily Music Player",
@@ -910,7 +924,14 @@
       "lyricsNone": "この曲には歌詞がありません。",
       "lyricsCopy": "コピー",
       "lyricsCopied": "歌詞をコピーしました",
-      "lyricsCopyError": "コピーできませんでした"
+      "lyricsCopyError": "コピーできませんでした",
+      "menuShareTrack": "この曲を共有",
+      "menuShareApp": "アプリを共有",
+      "shareBtn": "共有する",
+      "shareCopiedToast": "共有リンクをコピーしました",
+      "shareAppText": "ジャケット画像とリアルタイム同期歌詞で聴くデイリー・ミュージックプレーヤー。今日の一曲を歌詞に合わせてすぐ再生。",
+      "shareTrackText": "{title} — {artist} · Daily Music Player で歌詞に合わせて一緒に聴きましょう。",
+      "shareErrorToast": "共有リンクをコピーできませんでした"
     }
   }
 }
